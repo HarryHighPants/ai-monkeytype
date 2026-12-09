@@ -1,4 +1,4 @@
-# keyspark — AI 15s Speed Trainer
+# type nuts — AI 15s Speed Trainer
 
 A distraction-free, Monkeytype-inspired 15-second speed trainer built around motor-learning science: **smooth centered Tape Mode**, **Peach Blossom theme**, **interleaved 12-run daily sessions**, **10-second waking-rest consolidation**, **automatic fatigue detection**, and **live AI coaching**.
 

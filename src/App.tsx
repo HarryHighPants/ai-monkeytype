@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { User } from '@supabase/supabase-js';
 import {
   AlignLeft,
   ArrowRight,
@@ -44,6 +45,14 @@ import {
   saveRun,
   saveSettings,
 } from './storage/history';
+import {
+  clearCloudHistory,
+  hydrateFromCloud,
+  signInWithGoogle,
+  signOutUser,
+  syncRunToCloud,
+} from './storage/cloudSync';
+import { supabase } from './lib/supabase';
 import {
   analyzeRunWithAI,
   fetchAntigravityPlan,
@@ -93,6 +102,39 @@ export function App() {
 
   const [showSettings, setShowSettings] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+
+  // Listen for Supabase Google auth session & hydrate cloud stats on login
+  useEffect(() => {
+    if (!supabase) return;
+    let active = true;
+
+    void supabase.auth.getSession().then(({ data }) => {
+      if (!active) return;
+      const u = data.session?.user ?? null;
+      setUser(u);
+      if (u) {
+        void hydrateFromCloud(u).then((merged) => {
+          if (active) setHistory(merged);
+        });
+      }
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      const u = session?.user ?? null;
+      setUser(u);
+      if (u) {
+        void hydrateFromCloud(u).then((merged) => {
+          if (active) setHistory(merged);
+        });
+      }
+    });
+
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
+  }, []);
 
   const personalBest15s = useMemo(() => getPersonalBest(history, 15), [history]);
 
@@ -354,6 +396,11 @@ export function App() {
       setIsTyping(false);
       setAiError(null);
 
+      // Sync run + all-time stats to Supabase if signed in
+      if (user) {
+        void syncRunToCloud(user, telemetry, updatedHistory);
+      }
+
       // Sync telemetry to local Antigravity coach bridge in dev mode
       if (import.meta.env.DEV) {
         void syncRunsToBridge(telemetry, updatedHistory).then((ok) => {
@@ -370,7 +417,7 @@ export function App() {
         }
       }
     },
-    [prescription.showFingerGuide, history, settings, runAIAnalysis, handleSyncAntigravity]
+    [prescription.showFingerGuide, user, history, settings, runAIAnalysis, handleSyncAntigravity]
   );
 
   // Countdown for 10s waking-rest consolidation or 15s fatigue breather
@@ -437,6 +484,9 @@ export function App() {
   const handleClearHistory = () => {
     clearHistory();
     setHistory([]);
+    if (user) {
+      void clearCloudHistory(user);
+    }
   };
 
   return (
@@ -446,12 +496,15 @@ export function App() {
           personalBest15s={personalBest15s}
           runCount={history.length}
           settings={settings}
+          user={user}
           onResetHome={() => {
             setShowHistory(false);
             startManualMode('15s-standard');
           }}
           onOpenHistory={() => setShowHistory((v) => !v)}
           onOpenSettings={() => setShowSettings(true)}
+          onSignIn={() => void signInWithGoogle()}
+          onSignOut={() => void signOutUser()}
         />
       </div>
 
