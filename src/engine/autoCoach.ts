@@ -178,20 +178,31 @@ export function detectFatigue(history: RunTelemetry[]): FatigueStatus {
     }
   }
 
-  // 3. Speed crash: last 3 runs averaging >12% below your recent peak (e.g. 95 vs 114 WPM)
-  if (sessionRuns.length >= 3 && benchmarkWpm >= 60) {
-    const last3 = sessionRuns.slice(0, 3);
-    const avgLast3 = last3.reduce((s, r) => s + r.wpm, 0) / 3;
-    if (avgLast3 < benchmarkWpm * 0.88) {
+  // 3. Speed crash: only judge speed drops on full-speed runs (15s-standard / 10w-burst),
+  //    NEVER penalize deliberately slower Accuracy / Flow / Look-Ahead drills!
+  const speedRuns = sessionRuns.filter(
+    (r) => r.mode === '15s-standard' || r.mode === '10w-burst'
+  );
+  const speedPeak = Math.max(
+    0,
+    ...history
+      .filter((r) => r.mode === '15s-standard' || r.mode === '10w-burst')
+      .slice(0, 30)
+      .map((r) => r.wpm)
+  );
+  if (speedRuns.length >= 3 && speedPeak >= 60) {
+    const last3Speed = speedRuns.slice(0, 3);
+    const avgLast3 = last3Speed.reduce((s, r) => s + r.wpm, 0) / 3;
+    if (avgLast3 < speedPeak * 0.86) {
       const comeBackAt = formatComeBackTime(30);
       return {
         level: 'stop',
         title: 'You’re Fatigued — Stop Here',
-        message: `Your last 3 runs averaged ${Math.round(avgLast3)} WPM vs. your ${benchmarkWpm} WPM peak. Grinding while crashed hurts speed.`,
+        message: `Your last 3 speed runs averaged ${Math.round(avgLast3)} WPM vs. your ${speedPeak} WPM peak. Grinding while crashed hurts speed.`,
         comeBackAt,
         recommendedRestSec: 15,
         sessionRuns: sessionRuns.length,
-        sessionPeakWpm: benchmarkWpm,
+        sessionPeakWpm: speedPeak,
       };
     }
   }

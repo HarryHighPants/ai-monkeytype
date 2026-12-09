@@ -63,12 +63,13 @@ export function computeRunTelemetry(input: ComputeTelemetryInput): RunTelemetry 
           wordCorrect = false;
         }
       }
-      // Monkeytype awards +1 correct char for space after a completed word
+      // Award +1 correct char for Space after a completed word ONLY when Space was actually typed
+      // (word-count bursts finish on the final letter of the last word without a trailing space)
+      const isFinalBurstWord = mode === '10w-burst' && i === words.length - 1;
       if (wordCorrect) {
-        correctChars++;
+        if (!isFinalBurstWord) correctChars++;
         wordsCompleted++;
       } else {
-        // Space still counts toward raw, and word is attempted
         wordsCompleted++;
       }
     } else if (typed.length > 0) {
