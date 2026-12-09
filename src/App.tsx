@@ -66,6 +66,7 @@ import { ResultsPanel } from './components/ResultsPanel';
 import { AICoachPanel } from './components/AICoachPanel';
 import { ProfileStatsPage } from './components/ProfileStatsPage';
 import { SettingsModal } from './components/SettingsModal';
+import { PbConfetti } from './components/PbConfetti';
 
 export function App() {
   const [history, setHistory] = useState<RunTelemetry[]>(() => loadHistory());
@@ -671,6 +672,7 @@ export function App() {
         />
       ) : (
         <main className="results-layout">
+          {isNewPB && <PbConfetti key={lastRun.id} />}
           {/* Clean, distraction-free post-run summary */}
           <section className="post-run-minimal">
             {isNewPB && (
