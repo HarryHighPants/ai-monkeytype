@@ -48,7 +48,7 @@ import { Header } from './components/Header';
 import { TypingTest } from './components/TypingTest';
 import { ResultsPanel } from './components/ResultsPanel';
 import { AICoachPanel } from './components/AICoachPanel';
-import { HistoryDrawer } from './components/HistoryDrawer';
+import { ProfileStatsPage } from './components/ProfileStatsPage';
 import { SettingsModal } from './components/SettingsModal';
 
 export function App() {
@@ -349,13 +349,24 @@ export function App() {
           personalBest15s={personalBest15s}
           runCount={history.length}
           settings={settings}
-          onResetHome={() => startManualMode('15s-standard')}
-          onOpenHistory={() => setShowHistory(true)}
+          onResetHome={() => {
+            setShowHistory(false);
+            startManualMode('15s-standard');
+          }}
+          onOpenHistory={() => setShowHistory((v) => !v)}
           onOpenSettings={() => setShowSettings(true)}
         />
       </div>
 
-      {/* Mode Bar — fades out completely while typing */}
+      {showHistory ? (
+        <ProfileStatsPage
+          history={history}
+          onBack={() => setShowHistory(false)}
+          onClear={handleClearHistory}
+        />
+      ) : (
+        <>
+          {/* Mode Bar — fades out completely while typing */}
       <div
         className={`mode-bar zen-chrome ${isTyping ? 'is-typing' : ''}`}
         role="tablist"
@@ -692,20 +703,14 @@ export function App() {
           )}
         </main>
       )}
+        </>
+      )}
 
       {showSettings && (
         <SettingsModal
           settings={settings}
           onSave={handleSaveSettings}
           onClose={() => setShowSettings(false)}
-        />
-      )}
-
-      {showHistory && (
-        <HistoryDrawer
-          history={history}
-          onClose={() => setShowHistory(false)}
-          onClear={handleClearHistory}
         />
       )}
     </div>
