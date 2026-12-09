@@ -40,9 +40,9 @@ export function Header({
           <strong>{personalBest15s > 0 ? `${personalBest15s} wpm` : '—'}</strong>
         </div>
 
-        <button className="icon-btn" onClick={onOpenHistory} title="Recent runs">
+        <button className="icon-btn" onClick={onOpenHistory} title="Profile stats & run history">
           <History size={15} />
-          <span>History ({runCount})</span>
+          <span>Stats ({runCount})</span>
         </button>
 
         <button

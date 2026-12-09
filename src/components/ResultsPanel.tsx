@@ -1,6 +1,7 @@
 import { Activity, AlertTriangle, Clock, Keyboard, Trophy, Zap } from 'lucide-react';
-import type { KeyLatencyStat, RunTelemetry } from '../types';
+import type { RunTelemetry } from '../types';
 import { getSfbTip } from '../data/sfb';
+import { QwertyHeatmap } from './QwertyHeatmap';
 
 interface ResultsPanelProps {
   run: RunTelemetry;
@@ -201,57 +202,6 @@ export function ResultsPanel({ run, isNewPB, strictAccuracy = false }: ResultsPa
         </div>
       )}
     </>
-  );
-}
-
-const QWERTY_ROWS = [
-  ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
-  ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'],
-  ['z', 'x', 'c', 'v', 'b', 'n', 'm'],
-];
-
-function QwertyHeatmap({
-  keyLatencies,
-  avgIkiMs,
-}: {
-  keyLatencies: Record<string, KeyLatencyStat>;
-  avgIkiMs: number;
-}) {
-  const baseline = Math.max(70, avgIkiMs);
-  return (
-    <div className="qwerty-map">
-      {QWERTY_ROWS.map((row, rIdx) => (
-        <div key={rIdx} className="qwerty-row" style={{ paddingLeft: rIdx * 16 }}>
-          {row.map((ch) => {
-            const stat = keyLatencies[ch];
-            let cls = 'qkey';
-            if (stat) {
-              if (stat.errors > 0 || stat.avgMs > baseline * 1.35) {
-                cls += ' slow';
-              } else if (stat.avgMs <= baseline * 1.02) {
-                cls += ' fast';
-              } else {
-                cls += ' mid';
-              }
-            }
-            const tooltip = stat
-              ? `${ch.toUpperCase()}: ${stat.avgMs}ms avg (${stat.count} hits${
-                  stat.errors > 0 ? `, ${stat.errors} missed` : ''
-                })`
-              : `${ch.toUpperCase()}: not typed`;
-
-            return (
-              <div key={ch} className={cls} title={tooltip}>
-                <span className="qkey-char">{ch}</span>
-                {stat && stat.avgMs > 0 && (
-                  <span className="qkey-ms">{stat.avgMs}</span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      ))}
-    </div>
   );
 }
 

@@ -1,5 +1,6 @@
-import { Trash2, TrendingUp, X } from 'lucide-react';
-import type { RunTelemetry } from '../types';
+import { Keyboard, Trash2, TrendingUp, X } from 'lucide-react';
+import type { KeyLatencyStat, RunTelemetry } from '../types';
+import { QwertyHeatmap } from './QwertyHeatmap';
 
 interface HistoryDrawerProps {
   history: RunTelemetry[];
@@ -55,13 +56,42 @@ export function HistoryDrawer({ history, onClose, onClear }: HistoryDrawerProps)
   }
   const dailySummary = Array.from(dailyMap.values()).slice(0, 7);
 
+  // Aggregate all-time per-key latency & errors across all saved runs
+  const aggKeyMap = new Map<string, { weightedMs: number; count: number; errors: number }>();
+  let ikiSum = 0;
+  let ikiRuns = 0;
+  for (const run of history) {
+    if (run.avgIkiMs > 0) {
+      ikiSum += run.avgIkiMs;
+      ikiRuns += 1;
+    }
+    if (!run.keyLatencies) continue;
+    for (const [ch, stat] of Object.entries(run.keyLatencies)) {
+      const cur = aggKeyMap.get(ch) ?? { weightedMs: 0, count: 0, errors: 0 };
+      cur.weightedMs += stat.avgMs * stat.count;
+      cur.count += stat.count;
+      cur.errors += stat.errors;
+      aggKeyMap.set(ch, cur);
+    }
+  }
+  const allTimeKeyLatencies: Record<string, KeyLatencyStat> = {};
+  for (const [ch, v] of aggKeyMap.entries()) {
+    allTimeKeyLatencies[ch] = {
+      avgMs: v.count > 0 ? Math.round(v.weightedMs / v.count) : 0,
+      count: v.count,
+      errors: v.errors,
+    };
+  }
+  const overallAvgIki = ikiRuns > 0 ? Math.round(ikiSum / ikiRuns) : 110;
+  const hasHeatmapData = Object.keys(allTimeKeyLatencies).length > 0;
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+      <div className="modal-card" style={{ maxWidth: 540 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div className="modal-title">
             <TrendingUp size={18} color="var(--main)" />
-            Progress &amp; History ({history.length})
+            Profile Stats ({history.length})
           </div>
           <button className="icon-btn" onClick={onClose} aria-label="Close">
             <X size={16} />
@@ -104,6 +134,28 @@ export function HistoryDrawer({ history, onClose, onClear }: HistoryDrawerProps)
               15s WPM Trend (Last {trendPoints.length} standard runs)
             </div>
             <TrendSparkline points={trendPoints} />
+          </div>
+        )}
+
+        {hasHeatmapData && (
+          <div className="mini-stat" style={{ padding: '12px 14px' }}>
+            <div
+              className="mini-stat-label"
+              style={{
+                marginBottom: 10,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+              }}
+            >
+              <Keyboard size={13} color="var(--main)" />
+              <span>All-Time Key Speed Heatmap</span>
+            </div>
+            <QwertyHeatmap
+              keyLatencies={allTimeKeyLatencies}
+              avgIkiMs={overallAvgIki}
+              compact
+            />
           </div>
         )}
 

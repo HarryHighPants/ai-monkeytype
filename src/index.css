@@ -1247,3 +1247,25 @@ textarea {
   opacity: 0.78;
   margin-top: 2px;
 }
+
+.qwerty-map.compact {
+  gap: 4px;
+}
+
+.qwerty-map.compact .qwerty-row {
+  gap: 4px;
+}
+
+.qwerty-map.compact .qkey {
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+}
+
+.qwerty-map.compact .qkey-char {
+  font-size: 11px;
+}
+
+.qwerty-map.compact .qkey-ms {
+  font-size: 8px;
+}
