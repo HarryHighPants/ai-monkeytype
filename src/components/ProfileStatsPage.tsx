@@ -1,5 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  Activity,
   ArrowLeft,
   Calendar,
   Flame,
@@ -10,6 +11,8 @@ import {
 } from 'lucide-react';
 import type { KeyLatencyStat, RunTelemetry } from '../types';
 import { getSfbTip } from '../data/sfb';
+import { getExpectedBigramMs } from '../data/bigramBaseline';
+import { loadAllTimeBigrams, loadAllTimeWords } from '../storage/history';
 import { QwertyHeatmap } from './QwertyHeatmap';
 
 interface ProfileStatsPageProps {
@@ -17,6 +20,7 @@ interface ProfileStatsPageProps {
   onBack: () => void;
   onClear: () => void;
   onStartFingerFix: (combo: string) => void;
+  onStartWeakWords: (words: string[]) => void;
 }
 
 export function ProfileStatsPage({
@@ -24,7 +28,10 @@ export function ProfileStatsPage({
   onBack,
   onClear,
   onStartFingerFix,
+  onStartWeakWords,
 }: ProfileStatsPageProps) {
+  const [wordTab, setWordTab] = useState<'weakest' | 'fastest'>('weakest');
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -89,27 +96,73 @@ export function ProfileStatsPage({
   const overallAvgIki = ikiRuns > 0 ? Math.round(ikiSum / ikiRuns) : 110;
   const hasHeatmapData = Object.keys(allTimeKeyLatencies).length > 0;
 
-  // Persistent slow bigrams across last 20 runs
-  const bigramTotals = new Map<string, { sum: number; count: number }>();
-  for (const run of history.slice(0, 20)) {
-    for (const bg of run.slowestBigrams.slice(0, 5)) {
-      const cur = bigramTotals.get(bg.bigram) ?? { sum: 0, count: 0 };
-      cur.sum += bg.avgMs;
-      cur.count += 1;
-      bigramTotals.set(bg.bigram, cur);
+  // All-time bigram & word stores (combines full persistent store + fallback to run history)
+  const storedBigrams = Object.values(loadAllTimeBigrams());
+  const storedWords = Object.values(loadAllTimeWords());
+
+  let topWeakBigrams: {
+    bigram: string;
+    avgMs: number;
+    expectedMs: number;
+    excessMs: number;
+    hits: number;
+  }[] = [];
+
+  if (storedBigrams.length > 0) {
+    topWeakBigrams = storedBigrams
+      .filter((b) => b.avgExcessMs >= 15)
+      .sort((a, b) => b.avgExcessMs - a.avgExcessMs)
+      .slice(0, 10)
+      .map((b) => ({
+        bigram: b.bigram,
+        avgMs: b.avgMs,
+        expectedMs: b.avgExpectedMs,
+        excessMs: b.avgExcessMs,
+        hits: b.count,
+      }));
+  } else {
+    const bigramTotals = new Map<
+      string,
+      { sumMs: number; sumExpected: number; sumExcess: number; count: number }
+    >();
+    for (const run of history.slice(0, 20)) {
+      for (const bg of run.slowestBigrams.slice(0, 5)) {
+        const expected =
+          bg.expectedMs ?? getExpectedBigramMs(bg.bigram, run.avgIkiMs || overallAvgIki);
+        const excess = bg.excessMs ?? bg.avgMs - expected;
+        if (excess < 15) continue;
+        const cur = bigramTotals.get(bg.bigram) ?? {
+          sumMs: 0,
+          sumExpected: 0,
+          sumExcess: 0,
+          count: 0,
+        };
+        cur.sumMs += bg.avgMs;
+        cur.sumExpected += expected;
+        cur.sumExcess += excess;
+        cur.count += 1;
+        bigramTotals.set(bg.bigram, cur);
+      }
     }
+    topWeakBigrams = Array.from(bigramTotals.entries())
+      .sort((a, b) => {
+        if (b[1].count !== a[1].count) return b[1].count - a[1].count;
+        return b[1].sumExcess / b[1].count - a[1].sumExcess / a[1].count;
+      })
+      .slice(0, 8)
+      .map(([bigram, v]) => ({
+        bigram,
+        avgMs: Math.round(v.sumMs / v.count),
+        expectedMs: Math.round(v.sumExpected / v.count),
+        excessMs: Math.round(v.sumExcess / v.count),
+        hits: v.count,
+      }));
   }
-  const topWeakBigrams = Array.from(bigramTotals.entries())
-    .sort((a, b) => {
-      if (b[1].count !== a[1].count) return b[1].count - a[1].count;
-      return b[1].sum / b[1].count - a[1].sum / a[1].count;
-    })
-    .slice(0, 8)
-    .map(([bigram, v]) => ({
-      bigram,
-      avgMs: Math.round(v.sum / v.count),
-      hits: v.count,
-    }));
+
+  const displayedWords =
+    wordTab === 'weakest'
+      ? [...storedWords].sort((a, b) => a.avgDelta - b.avgDelta).slice(0, 14)
+      : [...storedWords].sort((a, b) => b.avgWpm - a.avgWpm).slice(0, 14);
 
   // Multi-day PB summary
   const dailyMap = new Map<
@@ -252,7 +305,7 @@ export function ProfileStatsPage({
           <div className="card">
             <div className="card-title">
               <Flame size={15} color="var(--text)" />
-              Persistent Weak Combos
+              Your Weak Combos (vs expected)
               <span
                 style={{
                   marginLeft: 'auto',
@@ -268,6 +321,7 @@ export function ProfileStatsPage({
               <div className="chip-list">
                 {topWeakBigrams.map((b) => {
                   const sfbTip = getSfbTip(b.bigram);
+                  const compareText = `You: ${b.avgMs}ms vs ~${b.expectedMs}ms expected (+${b.excessMs}ms slower than peers at your speed)`;
                   return (
                     <button
                       key={b.bigram}
@@ -275,12 +329,12 @@ export function ProfileStatsPage({
                       onClick={() => onStartFingerFix(b.bigram)}
                       title={
                         sfbTip
-                          ? `${sfbTip} — Click to launch Finger Fix drill`
-                          : `${b.bigram}: ${b.avgMs}ms avg — Click to launch Finger Fix drill`
+                          ? `${compareText} · ${sfbTip} — Click to train`
+                          : `${compareText} — Click to train`
                       }
                     >
                       <span className="pair">{b.bigram}</span>
-                      <span className="ms">{b.avgMs}ms</span>
+                      <span className="ms">+{b.excessMs}ms</span>
                       {sfbTip && <span className="sfb-tag">SFB</span>}
                     </button>
                   );
@@ -313,6 +367,70 @@ export function ProfileStatsPage({
             )}
           </div>
         </div>
+      </section>
+
+      {/* All-Time Word Speed Tracker */}
+      <section className="card">
+        <div className="card-title">
+          <Activity size={15} color="var(--ai)" />
+          All-Time Word Speed ({storedWords.length} words tracked)
+          <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, alignItems: 'center' }}>
+            {storedWords.length > 0 && (
+              <button
+                className="icon-btn accent"
+                style={{ padding: '4px 10px', fontSize: 11 }}
+                onClick={() => {
+                  const weakest = [...storedWords]
+                    .sort((a, b) => a.avgDelta - b.avgDelta)
+                    .slice(0, 14)
+                    .map((w) => w.word);
+                  onStartWeakWords(weakest);
+                }}
+              >
+                Practice Weak Words
+              </button>
+            )}
+            <button
+              className={`mode-btn ${wordTab === 'weakest' ? 'active' : ''}`}
+              style={{ padding: '3px 10px', fontSize: 11 }}
+              onClick={() => setWordTab('weakest')}
+            >
+              Weakest (vs expected)
+            </button>
+            <button
+              className={`mode-btn ${wordTab === 'fastest' ? 'active' : ''}`}
+              style={{ padding: '3px 10px', fontSize: 11 }}
+              onClick={() => setWordTab('fastest')}
+            >
+              Fastest
+            </button>
+          </div>
+        </div>
+
+        {displayedWords.length > 0 ? (
+          <div className="chip-list">
+            {displayedWords.map((w) => (
+              <div
+                key={w.word}
+                className={`bigram-chip ${w.errors > 0 && wordTab === 'weakest' ? 'error' : ''}`}
+                title={`You: ${w.avgWpm} wpm vs ~${w.avgExpectedWpm} wpm expected (${
+                  w.avgDelta >= 0 ? `+${w.avgDelta}` : w.avgDelta
+                } wpm) · ${w.count} reps${w.errors > 0 ? ` · ${w.errors} errors` : ''}`}
+              >
+                <span className="pair">{w.word}</span>
+                <span className="ms">
+                  {wordTab === 'weakest'
+                    ? `${w.avgWpm} wpm (${w.avgDelta >= 0 ? `+${w.avgDelta}` : w.avgDelta})`
+                    : `${w.avgWpm} wpm`}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="field-hint">
+            Finish a speed run to start building your all-time per-word database.
+          </div>
+        )}
       </section>
 
       {/* Recent Runs */}

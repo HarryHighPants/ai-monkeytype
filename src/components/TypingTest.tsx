@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { MousePointerClick, RotateCcw } from 'lucide-react';
 import type { KeystrokeEvent, RunTelemetry, TestMode } from '../types';
 import type { FocusGoal } from '../engine/autoCoach';
-import { getWordFingering } from '../data/fingering';
+import { HandFingerGuide } from './HandFingerGuide';
 import { computeRunTelemetry } from '../engine/telemetry';
 import { playKeySound } from '../utils/sound';
 
@@ -333,7 +333,7 @@ export function TypingTest({
             isBackspace: true,
           });
           if (soundEnabled) playKeySound(false);
-        } else if (idx > 0 && nextTyped[idx - 1] !== words[idx - 1]) {
+        } else if (idx > 0) {
           nextTyped[idx - 1] = '';
           typedWordsRef.current = nextTyped;
           currentWordIndexRef.current = idx - 1;
@@ -397,12 +397,8 @@ export function TypingTest({
         typedWordsRef.current = nextTyped;
         setTypedWords(nextTyped);
       } else if (idx > 0) {
-        const prevTyped = typedWordsRef.current[idx - 1];
-        const prevTarget = words[idx - 1];
-        if (prevTyped !== prevTarget) {
-          currentWordIndexRef.current = idx - 1;
-          setCurrentWordIndex(idx - 1);
-        }
+        currentWordIndexRef.current = idx - 1;
+        setCurrentWordIndex(idx - 1);
       }
       if (soundEnabled) playKeySound(false);
       return;
@@ -639,37 +635,11 @@ export function TypingTest({
       </div>
 
       {showFingerGuide && words[currentWordIndex] && (
-        <div className="finger-guide" aria-label="Finger guide for current word">
-          {getWordFingering(words[currentWordIndex], fingerFixCombo).map(
-            (item, idx) => {
-              const typedLen = (typedWords[currentWordIndex] ?? '').length;
-              const isDone = idx < typedLen;
-              const isNext = idx === typedLen;
-              return (
-                <div
-                  key={`${currentWordIndex}-${idx}`}
-                  className={`finger-card ${isDone ? 'done' : ''} ${
-                    isNext ? 'next' : ''
-                  } ${item.isAlt ? 'alt' : ''}`}
-                  style={
-                    !isDone
-                      ? { borderColor: isNext ? item.finger.color : undefined }
-                      : undefined
-                  }
-                >
-                  {item.isAlt && <span className="finger-alt-tag">ALT</span>}
-                  <span className="finger-letter">{item.char}</span>
-                  <span
-                    className="finger-name"
-                    style={{ color: isDone ? 'var(--sub)' : item.finger.color }}
-                  >
-                    {item.finger.short}
-                  </span>
-                </div>
-              );
-            }
-          )}
-        </div>
+        <HandFingerGuide
+          word={words[currentWordIndex]}
+          typedLength={(typedWords[currentWordIndex] ?? '').length}
+          targetCombo={fingerFixCombo}
+        />
       )}
 
       <div className={`typing-controls zen-chrome ${isRunning ? 'is-typing' : ''}`}>

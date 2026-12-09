@@ -18,7 +18,11 @@ import {
 } from 'lucide-react';
 import type { AICoachAnalysis, AISettings, RunTelemetry, TestMode } from './types';
 import { expandDrillWords, generateStandardWords } from './data/words';
-import { buildFingerFixWords, getFingerFixCue } from './data/fingering';
+import {
+  ALT_FINGER_RULES,
+  buildFingerFixWords,
+  getFingerFixCue,
+} from './data/fingering';
 import {
   createInitialPrescription,
   detectFatigue,
@@ -156,30 +160,66 @@ export function App() {
     [launchPrescription]
   );
 
+  const fingerFixCombos = useMemo(() => {
+    const weak = getPersistentWeakBigrams(history);
+    const defaults = Object.keys(ALT_FINGER_RULES);
+    return Array.from(new Set([...weak, ...defaults])).slice(0, 10);
+  }, [history]);
+
   const startFingerFix = useCallback(
     (combo?: string) => {
-      const targetCombo =
-        combo || getPersistentWeakBigrams(history)[0] || 'lo';
+      let targetCombo = combo;
+      if (!targetCombo) {
+        const current = prescription.fingerFixCombo;
+        if (current && fingerFixCombos.length > 1) {
+          const curIdx = fingerFixCombos.indexOf(current);
+          targetCombo = fingerFixCombos[(curIdx + 1) % fingerFixCombos.length];
+        } else {
+          targetCombo = fingerFixCombos[0] || 'lo';
+        }
+      }
+      const drillWords = buildFingerFixWords(targetCombo, 7);
       setShowHistory(false);
       launchPrescription({
         id: `finger-fix-${targetCombo}-${Date.now()}`,
         goal: 'flow',
         badge: `Finger Fix: ${targetCombo}`,
         cue: getFingerFixCue(targetCombo),
-        reason: `Rewiring finger movement on "${targetCombo}" at a calm pace.`,
+        reason: `Unscored practice — won't affect your stats or averages.`,
         mode: '15s-ai-drill',
         durationSec: 60,
-        wordLimit: 20,
+        wordLimit: drillWords.length,
         strictAccuracy: true,
         stopOnWord: true,
         showFingerGuide: true,
         fingerFixCombo: targetCombo,
         drillLabel: `Finger Fix: ${targetCombo}`,
-        words: buildFingerFixWords(targetCombo, 20),
+        words: drillWords,
         targetBigrams: [targetCombo],
       });
     },
-    [history, launchPrescription]
+    [fingerFixCombos, prescription.fingerFixCombo, launchPrescription]
+  );
+
+  const startWeakWordsDrill = useCallback(
+    (weakWords: string[]) => {
+      const anchors = generateStandardWords(6);
+      const pool = [...weakWords, ...anchors];
+      setShowHistory(false);
+      launchPrescription({
+        id: `weak-words-${Date.now()}`,
+        goal: 'flow',
+        badge: 'Weak Words',
+        cue: 'Smooth, even pace on your slowest words',
+        reason: `Practicing your ${weakWords.length} slowest words vs expected.`,
+        mode: '15s-ai-drill',
+        durationSec: 15,
+        strictAccuracy: false,
+        drillLabel: 'Weak Words (vs expected)',
+        words: expandDrillWords(pool, 75),
+      });
+    },
+    [launchPrescription]
   );
 
   const restartCurrent = useCallback(() => {
@@ -264,6 +304,30 @@ export function App() {
 
   const handleRunComplete = useCallback(
     (telemetry: RunTelemetry) => {
+      // Finger Fix is unscored deliberate practice: never affects avg speed, PB, history, or fatigue
+      if (prescription.showFingerGuide) {
+        setLastRun(telemetry);
+        setIsNewPB(false);
+        setFatigue(null);
+        setRestRemaining(0);
+        setSessionWrapped(false);
+        setShowDetails(false);
+        setIsTyping(false);
+        setAiError(null);
+        setNextPrescription({
+          id: `after-ff-${Date.now()}`,
+          goal: 'pb-hunt',
+          badge: '15s Sprint',
+          cue: 'Test your new finger movement at speed',
+          reason: 'Practice run complete (not saved to stats).',
+          mode: '15s-standard',
+          durationSec: 15,
+          strictAccuracy: false,
+          words: generateStandardWords(75),
+        });
+        return;
+      }
+
       const prevPB15 = getPersonalBest(history, 15);
       const beatPB =
         telemetry.mode === '15s-standard' &&
@@ -306,7 +370,7 @@ export function App() {
         }
       }
     },
-    [history, settings, runAIAnalysis, handleSyncAntigravity]
+    [prescription.showFingerGuide, history, settings, runAIAnalysis, handleSyncAntigravity]
   );
 
   // Countdown for 10s waking-rest consolidation or 15s fatigue breather
@@ -397,6 +461,7 @@ export function App() {
           onBack={() => setShowHistory(false)}
           onClear={handleClearHistory}
           onStartFingerFix={startFingerFix}
+          onStartWeakWords={startWeakWordsDrill}
         />
       ) : (
         <>
@@ -497,6 +562,36 @@ export function App() {
         </div>
       )}
 
+      {!lastRun && prescription.showFingerGuide && (
+        <div
+          className={`chip-list zen-chrome ${isTyping ? 'is-typing' : ''}`}
+          style={{ justifyContent: 'center', marginTop: -12 }}
+        >
+          {fingerFixCombos.map((c) => {
+            const active = prescription.fingerFixCombo === c;
+            return (
+              <button
+                key={c}
+                className="bigram-chip clickable"
+                onClick={() => startFingerFix(c)}
+                style={
+                  active
+                    ? {
+                        borderColor: 'var(--ai)',
+                        background: 'var(--ai-dim)',
+                      }
+                    : undefined
+                }
+              >
+                <span className="pair" style={active ? { color: '#c5bbf0' } : undefined}>
+                  {c}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {!lastRun ? (
         <TypingTest
           key={runKey}
@@ -584,30 +679,108 @@ export function App() {
             </div>
 
             {sessionWrapped ? (
-              <div className="fatigue-card stop">
-                <div className="fatigue-title">
-                  <Coffee size={18} color="var(--main)" />
-                  <span>Great session — banked {fatigue?.sessionPeakWpm ?? lastRun.wpm} WPM peak</span>
-                </div>
-                {fatigue?.comeBackAt && (
-                  <div className="fatigue-timer" style={{ fontSize: 22 }}>
-                    Come back at {fatigue.comeBackAt}
+              (() => {
+                const now = Date.now();
+                const sessionRuns = history.filter(
+                  (r) => now - r.timestamp <= 30 * 60 * 1000
+                );
+                const runCount = sessionRuns.length || 1;
+                const peakWpm =
+                  sessionRuns.length > 0
+                    ? Math.max(...sessionRuns.map((r) => r.wpm))
+                    : lastRun.wpm;
+                const avgAcc =
+                  sessionRuns.length > 0
+                    ? (
+                        sessionRuns.reduce((s, r) => s + r.accuracy, 0) /
+                        sessionRuns.length
+                      ).toFixed(1)
+                    : String(lastRun.accuracy);
+
+                const modeCounts = new Map<string, number>();
+                for (const r of sessionRuns) {
+                  const label =
+                    r.mode === '15s-standard'
+                      ? '15s Sprint'
+                      : r.mode === '10w-burst'
+                        ? '10w Burst'
+                        : r.mode === '30s-standard'
+                          ? '30s Flow'
+                          : r.drillLabel?.split(':')[0] || 'Drill';
+                  modeCounts.set(label, (modeCounts.get(label) ?? 0) + 1);
+                }
+                const drillBreakdown = Array.from(modeCounts.entries());
+                const nextFocus = getPersistentWeakBigrams(history).slice(0, 3);
+
+                return (
+                  <div className="fatigue-card stop" style={{ maxWidth: 600 }}>
+                    <div className="fatigue-title">
+                      <Coffee size={18} color="var(--main)" />
+                      <span>Session Banked — Great Work</span>
+                    </div>
+
+                    {fatigue?.comeBackAt && (
+                      <div className="fatigue-timer" style={{ fontSize: 20 }}>
+                        Come back {fatigue.comeBackAt.startsWith('tomorrow') ? '' : 'at '}
+                        {fatigue.comeBackAt}
+                      </div>
+                    )}
+
+                    <div
+                      className="secondary-stats-grid"
+                      style={{ width: '100%', gridTemplateColumns: 'repeat(3, 1fr)' }}
+                    >
+                      <div className="mini-stat">
+                        <div className="mini-stat-label">Runs</div>
+                        <div className="mini-stat-value">{runCount}</div>
+                      </div>
+                      <div className="mini-stat">
+                        <div className="mini-stat-label">Peak WPM</div>
+                        <div className="mini-stat-value" style={{ color: 'var(--main)' }}>
+                          {peakWpm}
+                        </div>
+                      </div>
+                      <div className="mini-stat">
+                        <div className="mini-stat-label">Avg Acc</div>
+                        <div className="mini-stat-value">{avgAcc}%</div>
+                      </div>
+                    </div>
+
+                    {drillBreakdown.length > 0 && (
+                      <div className="chip-list" style={{ justifyContent: 'center' }}>
+                        {drillBreakdown.map(([label, count]) => (
+                          <div key={label} className="bigram-chip">
+                            <span className="pair">{count}×</span>
+                            <span className="ms">{label}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {nextFocus.length > 0 && (
+                      <div className="next-drill-reason">
+                        Next session focus: <strong style={{ color: 'var(--text)' }}>{nextFocus.join(' · ')}</strong>
+                      </div>
+                    )}
+
+                    <div className="next-drill-actions">
+                      <button
+                        className="icon-btn"
+                        onClick={() => setShowHistory(true)}
+                      >
+                        <span>View Profile Stats</span>
+                      </button>
+                      <button
+                        className="icon-btn"
+                        onClick={() => startManualMode('15s-standard')}
+                      >
+                        <Zap size={14} />
+                        <span>Start Fresh Later</span>
+                      </button>
+                    </div>
                   </div>
-                )}
-                <div className="next-drill-reason">
-                  Your brain keeps locking in these patterns while you rest. Step away and come
-                  back fresh—you&apos;ll feel noticeably faster.
-                </div>
-                <div className="next-drill-actions">
-                  <button
-                    className="icon-btn"
-                    onClick={() => startManualMode('15s-standard')}
-                  >
-                    <Zap size={14} />
-                    <span>Start Fresh 15s Later</span>
-                  </button>
-                </div>
-              </div>
+                );
+              })()
             ) : fatigue && fatigue.level !== 'fresh' ? (
               <div className={`fatigue-card ${fatigue.level === 'stop' ? 'stop' : ''}`}>
                 <div className="fatigue-title">

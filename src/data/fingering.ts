@@ -82,8 +82,28 @@ export interface LetterFingering {
 }
 
 /**
+ * Elite 3-letter left-hand roll overrides: when 'e' sits next to a left-index SFB
+ * (like e-r-g in "energy", e-r-t in "certain", g-r-e in "great", f-r-e in "free"),
+ * shifting 'e' to Left Ring frees Left Middle for 'r' — turning it into a 3-finger roll!
+ */
+const ALT_TRIGRAM_RULES: Record<string, [FingerId, FingerId, FingerId]> = {
+  // Left-hand 3-finger rolls (Ring -> Middle -> Index)
+  erg: ['L-ring', 'L-mid', 'L-idx'],
+  ert: ['L-ring', 'L-mid', 'L-idx'],
+  erf: ['L-ring', 'L-mid', 'L-idx'],
+  erv: ['L-ring', 'L-mid', 'L-idx'],
+  gre: ['L-idx', 'L-mid', 'L-ring'],
+  tre: ['L-idx', 'L-mid', 'L-ring'],
+  fre: ['L-idx', 'L-mid', 'L-ring'],
+  // Right-hand mirror rolls (Index -> Middle -> Ring)
+  uni: ['R-mid', 'R-idx', 'R-ring'],
+  inu: ['R-ring', 'R-idx', 'R-mid'],
+  ium: ['R-ring', 'R-mid', 'R-idx'],
+};
+
+/**
  * Computes per-letter fingering for a word, applying elite alt-fingering overrides
- * for any SFBs (prioritizing targetCombo when provided).
+ * for 3-letter rolls and 2-letter SFBs without creating adjacent finger collisions.
  */
 export function getWordFingering(word: string, targetCombo?: string): LetterFingering[] {
   const lower = word.toLowerCase();
@@ -92,21 +112,47 @@ export function getWordFingering(word: string, targetCombo?: string): LetterFing
   );
   const isAlt: boolean[] = lower.split('').map(() => false);
 
+  // 1. Apply 3-letter roll overrides first (e.g. e-r-g in "energy": L-ring -> L-mid -> L-idx)
+  for (let i = 0; i < lower.length - 2; i++) {
+    const tri = lower.slice(i, i + 3);
+    const triRule = ALT_TRIGRAM_RULES[tri];
+    if (!triRule) continue;
+    // Check outer boundaries so we don't collide with letters outside the trigram
+    if (i > 0 && fingerIds[i - 1] === triRule[0]) continue;
+    if (i + 3 < lower.length && fingerIds[i + 3] === triRule[2]) continue;
+
+    for (let k = 0; k < 3; k++) {
+      if (fingerIds[i + k] !== triRule[k]) {
+        fingerIds[i + k] = triRule[k];
+        isAlt[i + k] = true;
+      }
+    }
+  }
+
+  // 2. Apply 2-letter SFB alt-fingering rules with neighbor collision guards
   for (let i = 0; i < lower.length - 1; i++) {
+    if (isAlt[i] || isAlt[i + 1]) continue;
     const pair = lower.slice(i, i + 2);
     const rule = ALT_FINGER_RULES[pair];
     if (!rule) continue;
-    // If a specific targetCombo is set, highlight its alt-finger strongly; also apply other SFB rules
+
+    // Ergonomic guard: skip Pinky(P) -> Middle(O) claw stretch (e.g. "polish", "policy")
+    if (pair === 'ol' && i > 0 && lower[i - 1] === 'p') continue;
+    if (pair === 'lo' && i + 2 < lower.length && lower[i + 2] === 'p') continue;
+
+    const tryApply = (pos: number, nextFinger: FingerId) => {
+      // Never apply an alt-finger if it creates a NEW same-finger bigram with an adjacent key
+      // (e.g. R-ring on 'i' in "like" would collide with 'l'; L-mid on 'r' in "there" collides with 'e')
+      if (pos > 0 && fingerIds[pos - 1] === nextFinger) return;
+      if (pos + 1 < lower.length && fingerIds[pos + 1] === nextFinger) return;
+      fingerIds[pos] = nextFinger;
+      isAlt[pos] = true;
+    };
+
     const isTarget = !targetCombo || pair === targetCombo.toLowerCase();
     if (isTarget || rule) {
-      if (rule.first) {
-        fingerIds[i] = rule.first;
-        isAlt[i] = true;
-      }
-      if (rule.second) {
-        fingerIds[i + 1] = rule.second;
-        isAlt[i + 1] = true;
-      }
+      if (rule.first) tryApply(i, rule.first);
+      if (rule.second) tryApply(i + 1, rule.second);
     }
   }
 
@@ -126,32 +172,34 @@ export function getFingerFixCue(combo: string): string {
 }
 
 /**
- * Builds a focused 20-word Finger Fix drill containing real high-frequency words
- * that feature the exact weak combo.
+ * Builds a focused Finger Fix drill where each real high-frequency word
+ * repeats 3 times in a row (e.g. "old old old look look look") so you can
+ * nail the new finger motion consecutively before moving to the next word.
  */
-export function buildFingerFixWords(combo: string, count = 20): string[] {
+export function buildFingerFixWords(combo: string, uniqueWords = 7): string[] {
   const target = combo.toLowerCase();
   const from200 = Array.from(new Set(ENGLISH_200)).filter((w) => w.includes(target));
   const fromPool = ENGLISH_DRILL_POOL.filter(
     (w) => w.includes(target) && w.length <= 7 && !from200.includes(w)
   );
   const pool = [...from200, ...fromPool];
+  const source = pool.length > 0 ? pool : Array.from(new Set(ENGLISH_200));
 
-  if (pool.length === 0) {
-    return Array.from({ length: count }, (_, i) => ENGLISH_200[i % ENGLISH_200.length]);
+  // Shuffle source slightly for variety while favoring short English 200 words
+  const picked: string[] = [];
+  const used = new Set<string>();
+  for (let i = 0; i < uniqueWords && picked.length < uniqueWords; i++) {
+    const candidates = source.filter((w) => !used.has(w));
+    const list = candidates.length > 0 ? candidates : source;
+    const word = list[Math.floor(Math.random() * Math.min(list.length, 16))];
+    used.add(word);
+    picked.push(word);
   }
 
+  // Repeat each word 3x in a row for consecutive muscle-memory reps
   const out: string[] = [];
-  let prev = '';
-  for (let i = 0; i < count; i++) {
-    let pick = pool[Math.floor(Math.random() * pool.length)];
-    let tries = 0;
-    while (pick === prev && pool.length > 1 && tries < 6) {
-      pick = pool[Math.floor(Math.random() * pool.length)];
-      tries++;
-    }
-    out.push(pick);
-    prev = pick;
+  for (const w of picked) {
+    out.push(w, w, w);
   }
   return out;
 }

@@ -34,6 +34,10 @@ export interface BigramStat {
   avgMs: number;
   count: number;
   maxMs: number;
+  /** Biomechanically expected ms for this bigram at the typist's avg IKI */
+  expectedMs?: number;
+  /** Positive = slower than expected compared to other typists at your speed */
+  excessMs?: number;
 }
 
 export interface WordStat {
@@ -41,6 +45,10 @@ export interface WordStat {
   wpm: number;
   durationMs: number;
   hadError: boolean;
+  /** Biomechanically expected WPM for this word at the typist's avg IKI */
+  expectedWpm?: number;
+  /** Negative = slower than expected for this word's difficulty */
+  wpmDelta?: number;
 }
 
 export interface ErrorPair {
@@ -60,6 +68,23 @@ export interface KeyLatencyStat {
   avgMs: number;
   count: number;
   errors: number;
+}
+
+export interface AllTimeWordStat {
+  word: string;
+  count: number;
+  avgWpm: number;
+  avgExpectedWpm: number;
+  avgDelta: number;
+  errors: number;
+}
+
+export interface AllTimeBigramStat {
+  bigram: string;
+  count: number;
+  avgMs: number;
+  avgExpectedMs: number;
+  avgExcessMs: number;
 }
 
 export interface RunTelemetry {
@@ -86,6 +111,10 @@ export interface RunTelemetry {
   fastestBigrams: BigramStat[];
   /** Slowest completed words */
   slowestWords: WordStat[];
+  /** All completed words from this run (used to update all-time word stats) */
+  allWords?: WordStat[];
+  /** All bigrams from this run (used to update all-time bigram stats) */
+  allBigrams?: BigramStat[];
   /** Most frequent substitution mistakes */
   topErrors: ErrorPair[];
   /** Per-key latency & error map for QWERTY speed heatmap */

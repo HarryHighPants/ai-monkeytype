@@ -1,4 +1,5 @@
 import { ENGLISH_200, expandDrillWords, generateStandardWords } from '../data/words';
+import { getExpectedBigramMs } from '../data/bigramBaseline';
 import type { RunTelemetry, TestMode } from '../types';
 
 export type FocusGoal = 'accuracy' | 'burst' | 'flow' | 'read-ahead' | 'pb-hunt' | 'baseline';
@@ -105,22 +106,24 @@ export function createInitialPrescription(): DrillPrescription {
  * so recurring bottlenecks stay targeted across sessions until they speed up.
  */
 export function getPersistentWeakBigrams(history: RunTelemetry[]): string[] {
-  const scores = new Map<string, { totalMs: number; hits: number }>();
+  const scores = new Map<string, { totalExcess: number; hits: number }>();
   const sample = history.slice(0, 15);
   for (const run of sample) {
     for (const bg of run.slowestBigrams.slice(0, 5)) {
-      if (run.avgIkiMs > 0 && bg.avgMs < run.avgIkiMs * 1.25) continue;
-      const cur = scores.get(bg.bigram) ?? { totalMs: 0, hits: 0 };
-      cur.totalMs += bg.avgMs;
+      const expected = bg.expectedMs ?? getExpectedBigramMs(bg.bigram, run.avgIkiMs || 110);
+      const excess = bg.excessMs ?? bg.avgMs - expected;
+      // Only flag bigrams where YOU are genuinely slower than biomechanical expectation (+20ms)
+      if (excess < 20) continue;
+      const cur = scores.get(bg.bigram) ?? { totalExcess: 0, hits: 0 };
+      cur.totalExcess += excess;
       cur.hits += 1;
       scores.set(bg.bigram, cur);
     }
   }
   return Array.from(scores.entries())
     .sort((a, b) => {
-      // Prioritize bigrams that recur across multiple runs, then slowest ms
       if (b[1].hits !== a[1].hits) return b[1].hits - a[1].hits;
-      return b[1].totalMs / b[1].hits - a[1].totalMs / a[1].hits;
+      return b[1].totalExcess / b[1].hits - a[1].totalExcess / a[1].hits;
     })
     .slice(0, 4)
     .map(([bg]) => bg);
@@ -180,31 +183,27 @@ export function detectFatigue(history: RunTelemetry[]): FatigueStatus {
     }
   }
 
-  // 3. Speed crash: only judge speed drops on full-speed runs (15s-standard / 10w-burst),
-  //    NEVER penalize deliberately slower Accuracy / Flow / Look-Ahead drills!
-  const speedRuns = sessionRuns.filter(
-    (r) => r.mode === '15s-standard' || r.mode === '10w-burst'
-  );
-  const speedPeak = Math.max(
+  // 3. Speed crash on 15s standard runs (don't let short 10w bursts mask 15s endurance fade,
+  //    and never penalize deliberately slower Accuracy / Flow / Look-Ahead drills!)
+  const standard15Session = sessionRuns.filter((r) => r.mode === '15s-standard');
+  const pb15 = Math.max(
     0,
-    ...history
-      .filter((r) => r.mode === '15s-standard' || r.mode === '10w-burst')
-      .slice(0, 30)
-      .map((r) => r.wpm)
+    ...history.filter((r) => r.mode === '15s-standard').map((r) => r.wpm)
   );
-  if (speedRuns.length >= 3 && speedPeak >= 60) {
-    const last3Speed = speedRuns.slice(0, 3);
-    const avgLast3 = last3Speed.reduce((s, r) => s + r.wpm, 0) / 3;
-    if (avgLast3 < speedPeak * 0.86) {
+  if (standard15Session.length >= 2 && pb15 >= 60) {
+    const [s0, s1] = standard15Session;
+    const avgLast2 = (s0.wpm + s1.wpm) / 2;
+    // Trigger if your last 2 standard 15s runs are both >10% below your 15s PB
+    if (s0.wpm < pb15 * 0.9 && s1.wpm < pb15 * 0.9) {
       const comeBackAt = formatComeBackTime(30);
       return {
         level: 'stop',
         title: 'You’re Fatigued — Stop Here',
-        message: `Your last 3 speed runs averaged ${Math.round(avgLast3)} WPM vs. your ${speedPeak} WPM peak. Grinding while crashed hurts speed.`,
+        message: `Your last two 15s runs (${s1.wpm} & ${s0.wpm} WPM, avg ${Math.round(avgLast2)}) are well below your ${pb15} WPM PB. Stop while sharp so rest locks in your speed.`,
         comeBackAt,
         recommendedRestSec: 15,
         sessionRuns: sessionRuns.length,
-        sessionPeakWpm: speedPeak,
+        sessionPeakWpm: Math.max(benchmarkWpm, pb15),
       };
     }
   }

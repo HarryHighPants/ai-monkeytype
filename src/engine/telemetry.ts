@@ -7,6 +7,7 @@ import type {
   TestMode,
   WordStat,
 } from '../types';
+import { getExpectedBigramMs, getExpectedWordWpm } from '../data/bigramBaseline';
 
 export interface ComputeTelemetryInput {
   words: string[];
@@ -209,20 +210,32 @@ export function computeRunTelemetry(input: ComputeTelemetryInput): RunTelemetry 
     };
   }
 
+  const avgIkiMs =
+    allIkis.length > 0
+      ? Math.round(allIkis.reduce((a, b) => a + b, 0) / allIkis.length)
+      : 0;
+
   const bigramStats: BigramStat[] = Array.from(bigramMap.entries()).map(
-    ([bigram, times]) => ({
-      bigram,
-      avgMs: Math.round(times.reduce((a, b) => a + b, 0) / times.length),
-      count: times.length,
-      maxMs: Math.round(Math.max(...times)),
-    })
+    ([bigram, times]) => {
+      const avgMs = Math.round(times.reduce((a, b) => a + b, 0) / times.length);
+      const expectedMs = getExpectedBigramMs(bigram, avgIkiMs);
+      return {
+        bigram,
+        avgMs,
+        count: times.length,
+        maxMs: Math.round(Math.max(...times)),
+        expectedMs,
+        excessMs: avgMs - expectedMs,
+      };
+    }
   );
 
+  // Rank slowest bigrams by excess ms ABOVE biomechanical expectation (isolates YOUR real weaknesses)
   const slowestBigrams = [...bigramStats]
-    .sort((a, b) => b.avgMs - a.avgMs)
+    .sort((a, b) => (b.excessMs ?? b.avgMs) - (a.excessMs ?? a.avgMs))
     .slice(0, 8);
   const fastestBigrams = [...bigramStats]
-    .sort((a, b) => a.avgMs - b.avgMs)
+    .sort((a, b) => (a.excessMs ?? a.avgMs) - (b.excessMs ?? b.avgMs))
     .slice(0, 5);
 
   // Per-word speed stats
@@ -241,17 +254,21 @@ export function computeRunTelemetry(input: ComputeTelemetryInput): RunTelemetry 
     if (durationMs <= 10) continue;
     const word = words[i];
     const wordWpm = Math.round(((word.length / 5) / (durationMs / 60000)));
+    const expectedWpm = getExpectedWordWpm(word, avgIkiMs);
     const hadError = ks.some((k) => !k.correct || k.isBackspace);
     wordStats.push({
       word,
       wpm: wordWpm,
       durationMs: Math.round(durationMs),
       hadError,
+      expectedWpm,
+      wpmDelta: expectedWpm > 0 ? wordWpm - expectedWpm : 0,
     });
   }
 
+  // Rank slowest words by WPM deficit vs. biomechanical expectation (most negative first)
   const slowestWords = [...wordStats]
-    .sort((a, b) => a.wpm - b.wpm)
+    .sort((a, b) => (a.wpmDelta ?? a.wpm) - (b.wpmDelta ?? b.wpm))
     .slice(0, 6);
 
   // Top error pairs (expected -> typed)
@@ -270,11 +287,6 @@ export function computeRunTelemetry(input: ComputeTelemetryInput): RunTelemetry 
     })
     .sort((a, b) => b.count - a.count)
     .slice(0, 6);
-
-  const avgIkiMs =
-    allIkis.length > 0
-      ? Math.round(allIkis.reduce((a, b) => a + b, 0) / allIkis.length)
-      : 0;
 
   const avgWordTransitionMs =
     wordTransitionIkis.length > 0
@@ -303,6 +315,8 @@ export function computeRunTelemetry(input: ComputeTelemetryInput): RunTelemetry 
     slowestBigrams,
     fastestBigrams,
     slowestWords,
+    allWords: wordStats,
+    allBigrams: bigramStats,
     topErrors,
     keyLatencies,
     avgIkiMs,

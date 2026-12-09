@@ -1,6 +1,7 @@
 import { Activity, AlertTriangle, Clock, Keyboard, Trophy, Zap } from 'lucide-react';
 import type { RunTelemetry } from '../types';
 import { getSfbTip } from '../data/sfb';
+import { getExpectedBigramMs, getExpectedWordWpm } from '../data/bigramBaseline';
 import { QwertyHeatmap } from './QwertyHeatmap';
 
 interface ResultsPanelProps {
@@ -115,20 +116,28 @@ export function ResultsPanel({ run, isNewPB, strictAccuracy = false }: ResultsPa
         <div className="card">
           <div className="card-title">
             <Clock size={14} color="var(--main)" />
-            Slowest Bigrams
+            Your Weakest Combos (vs expected)
           </div>
           {run.slowestBigrams.length > 0 ? (
             <div className="chip-list">
               {run.slowestBigrams.slice(0, 6).map((b) => {
                 const sfbTip = getSfbTip(b.bigram);
+                const expected =
+                  b.expectedMs ?? getExpectedBigramMs(b.bigram, run.avgIkiMs || 110);
+                const excess = b.excessMs ?? b.avgMs - expected;
+                const detail = `You: ${b.avgMs}ms vs ~${expected}ms expected at your speed (${
+                  excess >= 0 ? `+${excess}` : excess
+                }ms)`;
                 return (
                   <div
                     key={b.bigram}
                     className="bigram-chip"
-                    title={sfbTip ?? `${b.bigram}: ${b.avgMs}ms avg`}
+                    title={sfbTip ? `${detail} · ${sfbTip}` : detail}
                   >
                     <span className="pair">{b.bigram}</span>
-                    <span className="ms">{b.avgMs}ms</span>
+                    <span className="ms">
+                      {excess > 0 ? `+${excess}ms` : `${b.avgMs}ms`}
+                    </span>
                     {sfbTip && <span className="sfb-tag">SFB</span>}
                   </div>
                 );
@@ -142,19 +151,33 @@ export function ResultsPanel({ run, isNewPB, strictAccuracy = false }: ResultsPa
         <div className="card">
           <div className="card-title">
             <Activity size={14} color="var(--ai)" />
-            Slowest Words
+            Weakest Words (vs expected)
           </div>
           {run.slowestWords.length > 0 ? (
             <div className="chip-list">
-              {run.slowestWords.slice(0, 6).map((w, i) => (
-                <div
-                  key={`${w.word}-${i}`}
-                  className={`bigram-chip ${w.hadError ? 'error' : ''}`}
-                >
-                  <span className="pair">{w.word}</span>
-                  <span className="ms">{w.wpm} wpm</span>
-                </div>
-              ))}
+              {run.slowestWords.slice(0, 6).map((w, i) => {
+                const expected =
+                  w.expectedWpm ?? getExpectedWordWpm(w.word, run.avgIkiMs || 110);
+                const delta = w.wpmDelta ?? (expected > 0 ? w.wpm - expected : 0);
+                const tooltip =
+                  expected > 0
+                    ? `You: ${w.wpm} wpm vs ~${expected} wpm expected (${
+                        delta >= 0 ? `+${delta}` : delta
+                      } wpm)`
+                    : `${w.wpm} wpm`;
+                return (
+                  <div
+                    key={`${w.word}-${i}`}
+                    className={`bigram-chip ${w.hadError ? 'error' : ''}`}
+                    title={tooltip}
+                  >
+                    <span className="pair">{w.word}</span>
+                    <span className="ms">
+                      {delta < 0 ? `${delta} wpm` : `${w.wpm} wpm`}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <div className="field-hint">No completed words recorded yet.</div>

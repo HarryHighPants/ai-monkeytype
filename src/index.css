@@ -1337,69 +1337,101 @@ textarea {
   gap: 10px;
 }
 
-/* Live Finger Guide for Weak Combo Finger Fix sessions */
-.finger-guide {
+/* Visual Two-Hand Finger Guide */
+.hands-guide {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 6px;
+  gap: 28px;
+  margin-top: 10px;
+  user-select: none;
 }
 
-.finger-card {
-  position: relative;
-  min-width: 56px;
-  padding: 10px 10px 8px;
-  border-radius: 10px;
-  background: var(--bg-alt);
-  border: 1.5px solid var(--border);
+.hand-group {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  transition: transform 0.1s ease, opacity 0.12s ease, border-color 0.12s ease;
+  gap: 6px;
 }
 
-.finger-card.next {
-  transform: translateY(-3px);
-  background: var(--bg-elevated);
+.hand-fingers {
+  display: flex;
+  align-items: flex-end;
+  gap: 7px;
+  height: 58px;
 }
 
-.finger-card.done {
-  opacity: 0.35;
+.finger-bar {
+  width: 24px;
+  border-radius: 12px 12px 5px 5px;
+  background: var(--bg-alt);
+  border: 1.5px solid var(--border);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 5px;
+  transition: transform 0.08s ease, background 0.08s ease, border-color 0.08s ease;
 }
 
-.finger-card.alt {
-  background: rgba(167, 153, 224, 0.12);
+.finger-bar.active {
+  transform: translateY(-4px);
 }
 
-.finger-alt-tag {
-  position: absolute;
-  top: -8px;
+.finger-bar-key {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 13px;
   font-weight: 700;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--ai);
-  color: #181622;
-  letter-spacing: 0.05em;
+  color: var(--text);
+  text-transform: uppercase;
+  line-height: 1;
 }
 
-.finger-letter {
+.finger-bar-next {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--sub-bright);
+  text-transform: uppercase;
+  opacity: 0.7;
+  line-height: 1;
+}
+
+.hand-palm {
+  width: 118px;
+  padding: 5px 0;
+  border-radius: 6px 6px 14px 14px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--sub);
+}
+
+.hands-center-info {
+  min-width: 104px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding-bottom: 12px;
+}
+
+.hands-target-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-family: var(--font-mono);
   font-size: 20px;
   font-weight: 700;
   color: var(--text);
-  line-height: 1;
 }
 
-.finger-name {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+.hands-target-label {
+  font-size: 11px;
+  color: var(--sub-bright);
 }
 
 .bigram-chip.clickable {
