@@ -1,0 +1,328 @@
+import type {
+  BigramStat,
+  ErrorPair,
+  KeystrokeEvent,
+  RunTelemetry,
+  SecondSnapshot,
+  TestMode,
+  WordStat,
+} from '../types';
+
+export interface ComputeTelemetryInput {
+  words: string[];
+  typedWords: string[];
+  currentWordIndex: number;
+  keystrokes: KeystrokeEvent[];
+  durationSec: number;
+  mode: TestMode;
+  drillLabel?: string;
+}
+
+/**
+ * Computes Monkeytype-accurate WPM, Raw WPM, Accuracy, Consistency,
+ * per-second timeline, bigram latencies, slowest words, and error pairs.
+ */
+export function computeRunTelemetry(input: ComputeTelemetryInput): RunTelemetry {
+  const {
+    words,
+    typedWords,
+    currentWordIndex,
+    keystrokes,
+    durationSec,
+    mode,
+    drillLabel,
+  } = input;
+
+  let correctChars = 0;
+  let incorrectChars = 0;
+  let extraChars = 0;
+  let missedChars = 0;
+  let wordsCompleted = 0;
+
+  // Score all words up to and including the active word
+  for (let i = 0; i <= currentWordIndex && i < words.length; i++) {
+    const target = words[i];
+    const typed = typedWords[i] ?? '';
+    const isCompleted = i < currentWordIndex;
+
+    if (isCompleted) {
+      let wordCorrect = typed.length === target.length;
+      for (let c = 0; c < Math.max(target.length, typed.length); c++) {
+        if (c < target.length && c < typed.length) {
+          if (typed[c] === target[c]) {
+            correctChars++;
+          } else {
+            incorrectChars++;
+            wordCorrect = false;
+          }
+        } else if (c >= target.length) {
+          extraChars++;
+          wordCorrect = false;
+        } else {
+          missedChars++;
+          wordCorrect = false;
+        }
+      }
+      // Monkeytype awards +1 correct char for space after a completed word
+      if (wordCorrect) {
+        correctChars++;
+        wordsCompleted++;
+      } else {
+        // Space still counts toward raw, and word is attempted
+        wordsCompleted++;
+      }
+    } else if (typed.length > 0) {
+      // Partial active word at time-up: count matching prefix characters
+      for (let c = 0; c < typed.length; c++) {
+        if (c < target.length) {
+          if (typed[c] === target[c]) {
+            correctChars++;
+          } else {
+            incorrectChars++;
+          }
+        } else {
+          extraChars++;
+        }
+      }
+    }
+  }
+
+  const safeDurationSec = Math.max(0.25, durationSec);
+  const minutes = safeDurationSec / 60;
+  const wpm = Math.max(0, Math.round(correctChars / 5 / minutes));
+
+  const nonBackspaceKeystrokes = keystrokes.filter((k) => !k.isBackspace);
+  const totalKeystrokes = nonBackspaceKeystrokes.length;
+  const correctKeystrokes = nonBackspaceKeystrokes.filter((k) => k.correct).length;
+  const backspaces = keystrokes.filter((k) => k.isBackspace).length;
+
+  const rawWpm = Math.max(0, Math.round(totalKeystrokes / 5 / minutes));
+  const accuracy =
+    totalKeystrokes > 0
+      ? Math.round((correctKeystrokes / totalKeystrokes) * 1000) / 10
+      : 100;
+
+  // Per-second timeline
+  const timeline: SecondSnapshot[] = [];
+  const rawPerSec: number[] = [];
+  const totalSeconds = Math.max(1, Math.ceil(safeDurationSec));
+
+  for (let sec = 1; sec <= totalSeconds; sec++) {
+    const windowStart = (sec - 1) * 1000;
+    const windowEnd = Math.min(sec * 1000, safeDurationSec * 1000);
+    const windowSec = Math.max(0.15, (windowEnd - windowStart) / 1000);
+    const inSec = nonBackspaceKeystrokes.filter(
+      (k) => k.t >= windowStart && k.t <= windowEnd
+    );
+    const secRawWpm = Math.round((inSec.length / 5) / (windowSec / 60));
+    rawPerSec.push(secRawWpm);
+
+    // Cumulative WPM up to this second
+    const cumCorrect = nonBackspaceKeystrokes.filter(
+      (k) => k.t <= windowEnd && k.correct
+    ).length;
+    const cumElapsedSec = Math.min(sec, safeDurationSec);
+    const cumWpm = Math.round((cumCorrect / 5) / (cumElapsedSec / 60));
+    const secErrors = inSec.filter((k) => !k.correct).length;
+
+    timeline.push({
+      second: sec,
+      wpm: cumWpm,
+      rawWpm: secRawWpm,
+      errors: secErrors,
+    });
+  }
+
+  // Consistency (Monkeytype-style: 100 - coefficient of variation of per-second raw WPM, clamped)
+  const consistency = computeConsistency(rawPerSec);
+
+  // Opening (first 3s) vs closing (last 3s) raw WPM
+  const openingSlice = rawPerSec.slice(0, Math.min(3, rawPerSec.length));
+  const closingSlice = rawPerSec.slice(Math.max(0, rawPerSec.length - 3));
+  const openingWpm = averageRounded(openingSlice);
+  const closingWpm = averageRounded(closingSlice);
+
+  // Bigram latencies (within-word) + word-transition latencies + per-key latencies
+  const bigramMap = new Map<string, number[]>();
+  const keyTimesMap = new Map<string, number[]>();
+  const keyErrorsMap = new Map<string, number>();
+  const allIkis: number[] = [];
+  const wordTransitionIkis: number[] = [];
+
+  for (let i = 0; i < nonBackspaceKeystrokes.length; i++) {
+    const curr = nonBackspaceKeystrokes[i];
+    if (!curr.correct && curr.expected && /^[a-z]$/i.test(curr.expected)) {
+      const ch = curr.expected.toLowerCase();
+      keyErrorsMap.set(ch, (keyErrorsMap.get(ch) ?? 0) + 1);
+    }
+    if (i === 0) continue;
+
+    const prev = nonBackspaceKeystrokes[i - 1];
+    const dt = curr.t - prev.t;
+    if (dt <= 0 || dt > 2500) continue; // ignore outliers / pauses
+    allIkis.push(dt);
+
+    if (curr.correct && /^[a-z]$/i.test(curr.key)) {
+      const ch = curr.key.toLowerCase();
+      const list = keyTimesMap.get(ch) ?? [];
+      list.push(dt);
+      keyTimesMap.set(ch, list);
+    }
+
+    // Measure reading-ahead gap: Space -> first keystroke of the next word
+    if (prev.key === ' ' && curr.key !== ' ' && curr.wordIndex === prev.wordIndex + 1) {
+      wordTransitionIkis.push(dt);
+    }
+
+    if (
+      prev.correct &&
+      curr.correct &&
+      prev.key.length === 1 &&
+      curr.key.length === 1 &&
+      prev.key !== ' ' &&
+      curr.key !== ' ' &&
+      prev.wordIndex === curr.wordIndex
+    ) {
+      const pair = `${prev.key}${curr.key}`.toLowerCase();
+      const list = bigramMap.get(pair) ?? [];
+      list.push(dt);
+      bigramMap.set(pair, list);
+    }
+  }
+
+  const keyLatencies: Record<string, { avgMs: number; count: number; errors: number }> = {};
+  const allKeys = new Set([...keyTimesMap.keys(), ...keyErrorsMap.keys()]);
+  for (const ch of allKeys) {
+    const times = keyTimesMap.get(ch) ?? [];
+    const avgMs =
+      times.length > 0
+        ? Math.round(times.reduce((a, b) => a + b, 0) / times.length)
+        : 0;
+    keyLatencies[ch] = {
+      avgMs,
+      count: times.length,
+      errors: keyErrorsMap.get(ch) ?? 0,
+    };
+  }
+
+  const bigramStats: BigramStat[] = Array.from(bigramMap.entries()).map(
+    ([bigram, times]) => ({
+      bigram,
+      avgMs: Math.round(times.reduce((a, b) => a + b, 0) / times.length),
+      count: times.length,
+      maxMs: Math.round(Math.max(...times)),
+    })
+  );
+
+  const slowestBigrams = [...bigramStats]
+    .sort((a, b) => b.avgMs - a.avgMs)
+    .slice(0, 8);
+  const fastestBigrams = [...bigramStats]
+    .sort((a, b) => a.avgMs - b.avgMs)
+    .slice(0, 5);
+
+  // Per-word speed stats
+  const wordKeystrokes = new Map<number, KeystrokeEvent[]>();
+  for (const k of keystrokes) {
+    const list = wordKeystrokes.get(k.wordIndex) ?? [];
+    list.push(k);
+    wordKeystrokes.set(k.wordIndex, list);
+  }
+
+  const wordStats: WordStat[] = [];
+  for (let i = 0; i < currentWordIndex && i < words.length; i++) {
+    const ks = wordKeystrokes.get(i);
+    if (!ks || ks.length < 2) continue;
+    const durationMs = ks[ks.length - 1].t - ks[0].t;
+    if (durationMs <= 10) continue;
+    const word = words[i];
+    const wordWpm = Math.round(((word.length / 5) / (durationMs / 60000)));
+    const hadError = ks.some((k) => !k.correct || k.isBackspace);
+    wordStats.push({
+      word,
+      wpm: wordWpm,
+      durationMs: Math.round(durationMs),
+      hadError,
+    });
+  }
+
+  const slowestWords = [...wordStats]
+    .sort((a, b) => a.wpm - b.wpm)
+    .slice(0, 6);
+
+  // Top error pairs (expected -> typed)
+  const errorPairMap = new Map<string, number>();
+  for (const k of nonBackspaceKeystrokes) {
+    if (!k.correct && k.expected) {
+      const pairKey = `${k.expected}→${k.key === ' ' ? '␣' : k.key}`;
+      errorPairMap.set(pairKey, (errorPairMap.get(pairKey) ?? 0) + 1);
+    }
+  }
+
+  const topErrors: ErrorPair[] = Array.from(errorPairMap.entries())
+    .map(([key, count]) => {
+      const [expected, typed] = key.split('→');
+      return { expected, typed, count };
+    })
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 6);
+
+  const avgIkiMs =
+    allIkis.length > 0
+      ? Math.round(allIkis.reduce((a, b) => a + b, 0) / allIkis.length)
+      : 0;
+
+  const avgWordTransitionMs =
+    wordTransitionIkis.length > 0
+      ? Math.round(
+          wordTransitionIkis.reduce((a, b) => a + b, 0) / wordTransitionIkis.length
+        )
+      : avgIkiMs;
+
+  return {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    timestamp: Date.now(),
+    mode,
+    durationSec: Math.round(safeDurationSec * 10) / 10,
+    drillLabel,
+    wpm,
+    rawWpm,
+    accuracy,
+    consistency,
+    correctChars,
+    incorrectChars,
+    extraChars,
+    missedChars,
+    backspaces,
+    wordsCompleted,
+    timeline,
+    slowestBigrams,
+    fastestBigrams,
+    slowestWords,
+    topErrors,
+    keyLatencies,
+    avgIkiMs,
+    avgWordTransitionMs,
+    openingWpm,
+    closingWpm,
+  };
+}
+
+function computeConsistency(values: number[]): number {
+  const nonZero = values.filter((v) => v > 0);
+  if (nonZero.length < 2) return 100;
+  const mean = nonZero.reduce((a, b) => a + b, 0) / nonZero.length;
+  if (mean === 0) return 0;
+  const variance =
+    nonZero.reduce((acc, v) => acc + Math.pow(v - mean, 2), 0) / nonZero.length;
+  const sd = Math.sqrt(variance);
+  const cv = sd / mean;
+  // Monkeytype maps CV to a 0-100 score smoothly
+  const score = Math.max(0, Math.min(100, Math.round((1 - cv * 0.75) * 100)));
+  return score;
+}
+
+function averageRounded(arr: number[]): number {
+  if (arr.length === 0) return 0;
+  return Math.round(arr.reduce((a, b) => a + b, 0) / arr.length);
+}
