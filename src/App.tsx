@@ -7,6 +7,7 @@ import {
   Clock,
   Coffee,
   Flame,
+  Hand,
   MoveHorizontal,
   PauseCircle,
   RotateCcw,
@@ -17,9 +18,11 @@ import {
 } from 'lucide-react';
 import type { AICoachAnalysis, AISettings, RunTelemetry, TestMode } from './types';
 import { expandDrillWords, generateStandardWords } from './data/words';
+import { buildFingerFixWords, getFingerFixCue } from './data/fingering';
 import {
   createInitialPrescription,
   detectFatigue,
+  getPersistentWeakBigrams,
   prescribeNextDrill,
   summarizeRun,
   type DrillPrescription,
@@ -153,7 +156,37 @@ export function App() {
     [launchPrescription]
   );
 
+  const startFingerFix = useCallback(
+    (combo?: string) => {
+      const targetCombo =
+        combo || getPersistentWeakBigrams(history)[0] || 'lo';
+      setShowHistory(false);
+      launchPrescription({
+        id: `finger-fix-${targetCombo}-${Date.now()}`,
+        goal: 'flow',
+        badge: `Finger Fix: ${targetCombo}`,
+        cue: getFingerFixCue(targetCombo),
+        reason: `Rewiring finger movement on "${targetCombo}" at a calm pace.`,
+        mode: '15s-ai-drill',
+        durationSec: 60,
+        wordLimit: 20,
+        strictAccuracy: true,
+        stopOnWord: true,
+        showFingerGuide: true,
+        fingerFixCombo: targetCombo,
+        drillLabel: `Finger Fix: ${targetCombo}`,
+        words: buildFingerFixWords(targetCombo, 20),
+        targetBigrams: [targetCombo],
+      });
+    },
+    [history, launchPrescription]
+  );
+
   const restartCurrent = useCallback(() => {
+    if (prescription.showFingerGuide && prescription.fingerFixCombo) {
+      startFingerFix(prescription.fingerFixCombo);
+      return;
+    }
     const freshWords =
       prescription.mode === '15s-ai-drill'
         ? expandDrillWords(prescription.words, 75)
@@ -363,6 +396,7 @@ export function App() {
           history={history}
           onBack={() => setShowHistory(false)}
           onClear={handleClearHistory}
+          onStartFingerFix={startFingerFix}
         />
       ) : (
         <>
@@ -394,6 +428,15 @@ export function App() {
         >
           <Clock size={14} />
           <span>30s</span>
+        </button>
+
+        <button
+          className={`mode-btn ai-mode ${prescription.showFingerGuide ? 'active' : ''}`}
+          onClick={() => startFingerFix()}
+          title="Guided 20-word finger placement drill for your weakest combo"
+        >
+          <Hand size={14} />
+          <span>finger fix</span>
         </button>
 
         <span
@@ -464,6 +507,8 @@ export function App() {
           stopOnWord={prescription.stopOnWord}
           paceWpm={prescription.paceWpm}
           tapeMode={tapeMode}
+          showFingerGuide={prescription.showFingerGuide}
+          fingerFixCombo={prescription.fingerFixCombo}
           focusGoal={prescription.goal}
           focusBadge={prescription.badge}
           focusCue={prescription.cue}

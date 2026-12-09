@@ -64,10 +64,13 @@ export function computeRunTelemetry(input: ComputeTelemetryInput): RunTelemetry 
         }
       }
       // Award +1 correct char for Space after a completed word ONLY when Space was actually typed
-      // (word-count bursts finish on the final letter of the last word without a trailing space)
-      const isFinalBurstWord = mode === '10w-burst' && i === words.length - 1;
+      // (word-count modes like 10w burst or 20w Finger Fix end on the final letter without a trailing space)
+      const endedWithoutTrailingSpace =
+        i === words.length - 1 &&
+        keystrokes.length > 0 &&
+        keystrokes[keystrokes.length - 1].key !== ' ';
       if (wordCorrect) {
-        if (!isFinalBurstWord) correctChars++;
+        if (!endedWithoutTrailingSpace) correctChars++;
         wordsCompleted++;
       } else {
         wordsCompleted++;

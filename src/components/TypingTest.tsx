@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { MousePointerClick, RotateCcw } from 'lucide-react';
 import type { KeystrokeEvent, RunTelemetry, TestMode } from '../types';
 import type { FocusGoal } from '../engine/autoCoach';
+import { getWordFingering } from '../data/fingering';
 import { computeRunTelemetry } from '../engine/telemetry';
 import { playKeySound } from '../utils/sound';
 
@@ -13,6 +14,8 @@ interface TypingTestProps {
   stopOnWord?: boolean;
   paceWpm?: number;
   tapeMode?: boolean;
+  showFingerGuide?: boolean;
+  fingerFixCombo?: string;
   focusGoal?: FocusGoal;
   focusBadge?: string;
   focusCue?: string;
@@ -34,6 +37,8 @@ export function TypingTest({
   stopOnWord = false,
   paceWpm,
   tapeMode = true,
+  showFingerGuide = false,
+  fingerFixCombo,
   focusGoal = 'baseline',
   focusBadge,
   focusCue,
@@ -632,6 +637,40 @@ export function TypingTest({
           </div>
         )}
       </div>
+
+      {showFingerGuide && words[currentWordIndex] && (
+        <div className="finger-guide" aria-label="Finger guide for current word">
+          {getWordFingering(words[currentWordIndex], fingerFixCombo).map(
+            (item, idx) => {
+              const typedLen = (typedWords[currentWordIndex] ?? '').length;
+              const isDone = idx < typedLen;
+              const isNext = idx === typedLen;
+              return (
+                <div
+                  key={`${currentWordIndex}-${idx}`}
+                  className={`finger-card ${isDone ? 'done' : ''} ${
+                    isNext ? 'next' : ''
+                  } ${item.isAlt ? 'alt' : ''}`}
+                  style={
+                    !isDone
+                      ? { borderColor: isNext ? item.finger.color : undefined }
+                      : undefined
+                  }
+                >
+                  {item.isAlt && <span className="finger-alt-tag">ALT</span>}
+                  <span className="finger-letter">{item.char}</span>
+                  <span
+                    className="finger-name"
+                    style={{ color: isDone ? 'var(--sub)' : item.finger.color }}
+                  >
+                    {item.finger.short}
+                  </span>
+                </div>
+              );
+            }
+          )}
+        </div>
+      )}
 
       <div className={`typing-controls zen-chrome ${isRunning ? 'is-typing' : ''}`}>
         <button className="restart-btn" onClick={onRestart} title="Restart test (Tab)">

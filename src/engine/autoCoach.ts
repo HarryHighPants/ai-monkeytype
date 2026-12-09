@@ -16,6 +16,8 @@ export interface DrillPrescription {
   strictAccuracy: boolean;
   stopOnWord?: boolean;
   readAheadMode?: boolean;
+  showFingerGuide?: boolean;
+  fingerFixCombo?: string;
   paceWpm?: number;
   drillLabel?: string;
   words: string[];
@@ -102,7 +104,7 @@ export function createInitialPrescription(): DrillPrescription {
  * Aggregates persistent slow bigrams across your last 15 runs (multi-day memory)
  * so recurring bottlenecks stay targeted across sessions until they speed up.
  */
-function getPersistentWeakBigrams(history: RunTelemetry[]): string[] {
+export function getPersistentWeakBigrams(history: RunTelemetry[]): string[] {
   const scores = new Map<string, { totalMs: number; hits: number }>();
   const sample = history.slice(0, 15);
   for (const run of sample) {

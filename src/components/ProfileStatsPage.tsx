@@ -16,12 +16,14 @@ interface ProfileStatsPageProps {
   history: RunTelemetry[];
   onBack: () => void;
   onClear: () => void;
+  onStartFingerFix: (combo: string) => void;
 }
 
 export function ProfileStatsPage({
   history,
   onBack,
   onClear,
+  onStartFingerFix,
 }: ProfileStatsPageProps) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -251,24 +253,36 @@ export function ProfileStatsPage({
             <div className="card-title">
               <Flame size={15} color="var(--text)" />
               Persistent Weak Combos
+              <span
+                style={{
+                  marginLeft: 'auto',
+                  fontSize: 11,
+                  textTransform: 'none',
+                  color: 'var(--sub)',
+                }}
+              >
+                click any to train fingering
+              </span>
             </div>
             {topWeakBigrams.length > 0 ? (
               <div className="chip-list">
                 {topWeakBigrams.map((b) => {
                   const sfbTip = getSfbTip(b.bigram);
                   return (
-                    <div
+                    <button
                       key={b.bigram}
-                      className="bigram-chip"
+                      className="bigram-chip clickable"
+                      onClick={() => onStartFingerFix(b.bigram)}
                       title={
-                        sfbTip ??
-                        `${b.bigram}: ${b.avgMs}ms avg across ${b.hits} runs`
+                        sfbTip
+                          ? `${sfbTip} — Click to launch Finger Fix drill`
+                          : `${b.bigram}: ${b.avgMs}ms avg — Click to launch Finger Fix drill`
                       }
                     >
                       <span className="pair">{b.bigram}</span>
                       <span className="ms">{b.avgMs}ms</span>
                       {sfbTip && <span className="sfb-tag">SFB</span>}
-                    </div>
+                    </button>
                   );
                 })}
               </div>
