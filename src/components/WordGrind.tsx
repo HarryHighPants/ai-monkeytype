@@ -259,7 +259,10 @@ export function WordGrind({
           <span
             className="wg-val"
             style={{
-              color: lastRep?.isPB ? 'var(--main)' : 'var(--text)',
+              color:
+                lastRep && targetWpm > 0 && lastRep.wpm >= targetWpm
+                  ? 'var(--success)'
+                  : 'var(--text)',
             }}
           >
             {lastRep ? `${lastRep.wpm}` : '—'}
