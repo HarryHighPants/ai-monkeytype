@@ -1,0 +1,352 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Hand,
+  Trophy,
+} from 'lucide-react';
+import { ENGLISH_200 } from '../data/words';
+import { getExpectedWordWpm } from '../data/bigramBaseline';
+import {
+  loadAllTimeWords,
+  loadWordGrindBests,
+  saveWordGrindBest,
+} from '../storage/history';
+import { playKeySound } from '../utils/sound';
+import { HandFingerGuide } from './HandFingerGuide';
+
+interface WordGrindProps {
+  personalBest15s: number;
+  soundEnabled: boolean;
+  disabled?: boolean;
+}
+
+interface RepRecord {
+  wpm: number;
+  isPB: boolean;
+}
+
+export function WordGrind({
+  personalBest15s,
+  soundEnabled,
+  disabled = false,
+}: WordGrindProps) {
+  // Queue starts with your weakest words vs expected, followed by English 200 (3+ letters)
+  const wordQueue = useMemo(() => {
+    const allTime = Object.values(loadAllTimeWords())
+      .filter((w) => w.word.length >= 3)
+      .sort((a, b) => a.avgDelta - b.avgDelta)
+      .map((w) => w.word);
+    const e200 = Array.from(new Set(ENGLISH_200)).filter((w) => w.length >= 3);
+    return Array.from(new Set([...allTime, ...e200]));
+  }, []);
+
+  const [wordIdx, setWordIdx] = useState(0);
+  const [customWord, setCustomWord] = useState<string | null>(null);
+  const [customInput, setCustomInput] = useState('');
+  const [typed, setTyped] = useState('');
+  const [reps, setReps] = useState<RepRecord[]>([]);
+  const [wordBests, setWordBests] = useState<Record<string, number>>(() =>
+    loadWordGrindBests()
+  );
+  const [showHands, setShowHands] = useState(false);
+
+  const startRef = useRef<number | null>(null);
+  const typedRef = useRef('');
+  const word = customWord ?? wordQueue[wordIdx % wordQueue.length] ?? 'because';
+
+  // Target IKI derived from your 15s PB (or 105ms default ~114 WPM)
+  const targetIkiMs =
+    personalBest15s > 0
+      ? Math.max(65, Math.round(60000 / (personalBest15s * 5)))
+      : 105;
+  const targetWpm = getExpectedWordWpm(word, targetIkiMs);
+  const currentBest = wordBests[word.toLowerCase()] ?? 0;
+  const lastRep = reps[reps.length - 1] ?? null;
+  const hitTarget = currentBest >= targetWpm && targetWpm > 0;
+
+  const resetAttempt = () => {
+    typedRef.current = '';
+    setTyped('');
+    startRef.current = null;
+  };
+
+  const goNextWord = () => {
+    setCustomWord(null);
+    setWordIdx((i) => (i + 1) % wordQueue.length);
+    setReps([]);
+    resetAttempt();
+  };
+
+  const goPrevWord = () => {
+    setCustomWord(null);
+    setWordIdx((i) => (i - 1 + wordQueue.length) % wordQueue.length);
+    setReps([]);
+    resetAttempt();
+  };
+
+  // Global keyboard handler (zero-drop, instant repeat on final letter)
+  const keyHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  keyHandlerRef.current = (e: KeyboardEvent) => {
+    if (disabled) return;
+    const active = document.activeElement as HTMLElement | null;
+    if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
+      return;
+    }
+
+    if (e.key === 'Enter' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      goNextWord();
+      return;
+    }
+
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      goPrevWord();
+      return;
+    }
+
+    if (e.key === 'Tab' || e.key === 'Escape') {
+      e.preventDefault();
+      resetAttempt();
+      return;
+    }
+
+    // Whole-word wipe
+    if (e.ctrlKey || e.metaKey || e.altKey) {
+      if (
+        e.key === 'Backspace' ||
+        ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd')
+      ) {
+        e.preventDefault();
+        resetAttempt();
+        if (soundEnabled) playKeySound(false);
+      }
+      return;
+    }
+
+    if (e.key === 'Backspace') {
+      e.preventDefault();
+      if (typedRef.current.length > 0) {
+        const next = typedRef.current.slice(0, -1);
+        typedRef.current = next;
+        setTyped(next);
+        if (next.length === 0) startRef.current = null;
+        if (soundEnabled) playKeySound(false);
+      }
+      return;
+    }
+
+    // Ignore stray Space between reps (or use Space to reset if mid-typo)
+    if (e.key === ' ') {
+      e.preventDefault();
+      if (typedRef.current.length > 0) {
+        resetAttempt();
+      }
+      return;
+    }
+
+    if (e.key.length !== 1) return;
+    e.preventDefault();
+
+    if (active && active.tagName === 'BUTTON') {
+      active.blur();
+    }
+
+    const now = performance.now();
+    if (typedRef.current.length === 0) {
+      startRef.current = now;
+    }
+
+    const next = typedRef.current + e.key;
+    if (next.length > word.length + 4) return;
+
+    const charIdx = typedRef.current.length;
+    const isCorrect = charIdx < word.length && e.key === word[charIdx];
+    if (soundEnabled) playKeySound(!isCorrect);
+
+    // Completed the word cleanly! Log WPM and reset instantly for the next rep
+    if (next === word) {
+      const elapsedMs = Math.max(40, now - (startRef.current ?? now));
+      // For a single word, use (word.length - 1) inter-keystroke intervals scaled to word length
+      const perKeyMs = elapsedMs / Math.max(1, word.length - 1);
+      const effectiveDurationMs = perKeyMs * word.length;
+      const repWpm = Math.min(
+        350,
+        Math.round((word.length / 5) / (effectiveDurationMs / 60000))
+      );
+
+      const prevBest = wordBests[word.toLowerCase()] ?? 0;
+      const isPB = repWpm > prevBest;
+      if (isPB) {
+        setWordBests(saveWordGrindBest(word, repWpm));
+      }
+      setReps((prev) => [...prev.slice(-9), { wpm: repWpm, isPB }]);
+      resetAttempt();
+      return;
+    }
+
+    typedRef.current = next;
+    setTyped(next);
+  };
+
+  useEffect(() => {
+    const listener = (e: KeyboardEvent) => keyHandlerRef.current(e);
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
+  }, []);
+
+  const handleCustomSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = customInput.trim().toLowerCase().replace(/[^a-z'-]/g, '');
+    if (cleaned.length < 2) return;
+    setCustomWord(cleaned);
+    setCustomInput('');
+    setReps([]);
+    resetAttempt();
+    (document.activeElement as HTMLElement | null)?.blur();
+  };
+
+  const extraChars = typed.length > word.length ? typed.slice(word.length) : '';
+
+  return (
+    <section className="word-grind-stage">
+      {/* Top focus cue */}
+      <div className="focus-cue">
+        <span className="focus-pill flow">Word Grind</span>
+        <span className="focus-text">
+          Repeat slowly until it feels smooth, then push speed — hit Enter for next word
+        </span>
+      </div>
+
+      {/* Live stats strip for THIS word */}
+      <div className="word-grind-stats">
+        <div className="wg-stat">
+          <span className="wg-label">last</span>
+          <span
+            className="wg-val"
+            style={{
+              color: lastRep?.isPB ? 'var(--main)' : 'var(--text)',
+            }}
+          >
+            {lastRep ? `${lastRep.wpm}` : '—'}
+          </span>
+        </div>
+
+        <div className="wg-stat">
+          <span className="wg-label">
+            <Trophy size={11} style={{ marginRight: 4, verticalAlign: -1 }} />
+            word best
+          </span>
+          <span className="wg-val" style={{ color: 'var(--main)' }}>
+            {currentBest > 0 ? `${currentBest}` : '—'}
+          </span>
+        </div>
+
+        <div className="wg-stat">
+          <span className="wg-label">target</span>
+          <span
+            className="wg-val"
+            style={{
+              color: hitTarget ? 'var(--success)' : 'var(--sub-bright)',
+            }}
+          >
+            {targetWpm > 0 ? `${targetWpm}` : '—'}
+            {hitTarget && <Check size={16} style={{ marginLeft: 4, verticalAlign: -2 }} />}
+          </span>
+        </div>
+      </div>
+
+      {/* Giant centered single word */}
+      <div className="word-grind-display" aria-label="Word to repeat">
+        <div className="word-grind-word">
+          {word.split('').map((char, i) => {
+            let cls = 'letter';
+            if (i < typed.length) {
+              cls += typed[i] === char ? ' correct' : ' incorrect';
+            } else if (i === typed.length) {
+              cls += ' wg-cursor';
+            }
+            return (
+              <span key={i} className={cls}>
+                {char}
+              </span>
+            );
+          })}
+          {extraChars.split('').map((char, i) => (
+            <span key={`ex-${i}`} className="letter extra">
+              {char}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      {/* Optional visual hand guide */}
+      {showHands && (
+        <HandFingerGuide word={word} typedLength={typed.length} />
+      )}
+
+      {/* Live rep progression strip */}
+      <div className="wg-reps-strip">
+        {reps.length > 0 ? (
+          reps.map((r, i) => (
+            <span
+              key={i}
+              className={`wg-rep-pill ${r.isPB ? 'pb' : ''}`}
+            >
+              {r.wpm}
+            </span>
+          ))
+        ) : (
+          <span className="field-hint">start typing &quot;{word}&quot; — auto-repeats on the last letter</span>
+        )}
+      </div>
+
+      {/* Controls: Prev / Next / Hands / Custom Word */}
+      <div className="wg-controls">
+        <button className="icon-btn" onClick={goPrevWord} title="Previous word (←)">
+          <ArrowLeft size={14} />
+          <span>Prev</span>
+        </button>
+
+        <button className="primary-btn" onClick={goNextWord} title="Next word (Enter or →)">
+          <span>Next Word</span>
+          <ArrowRight size={14} />
+        </button>
+
+        <button
+          className={`icon-btn ${showHands ? 'ai-ready' : ''}`}
+          onClick={() => setShowHands((v) => !v)}
+          title="Toggle visual finger guide"
+        >
+          <Hand size={14} />
+          <span>Hands</span>
+        </button>
+
+        <form onSubmit={handleCustomSubmit} style={{ display: 'flex', gap: 6 }}>
+          <input
+            className="text-input"
+            style={{ width: 140, padding: '7px 10px', fontSize: 12 }}
+            type="text"
+            value={customInput}
+            onChange={(e) => setCustomInput(e.target.value)}
+            placeholder="type any word…"
+          />
+        </form>
+      </div>
+
+      <div className="shortcut-hint">
+        <span>
+          <span className="kbd">enter</span> or <span className="kbd">→</span> next word
+        </span>
+        <span>
+          <span className="kbd">←</span> prev word
+        </span>
+        <span>
+          <span className="kbd">tab</span> reset word
+        </span>
+      </div>
+    </section>
+  );
+}

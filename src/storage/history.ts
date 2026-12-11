@@ -9,6 +9,7 @@ const HISTORY_KEY = 'keyspark_run_history_v1';
 const SETTINGS_KEY = 'keyspark_ai_settings_v1';
 const ALLTIME_WORDS_KEY = 'keyspark_alltime_words_v1';
 const ALLTIME_BIGRAMS_KEY = 'keyspark_alltime_bigrams_v1';
+const WORD_GRIND_BESTS_KEY = 'keyspark_word_grind_bests_v1';
 
 export const DEFAULT_SETTINGS: AISettings = {
   provider: 'antigravity',
@@ -70,6 +71,30 @@ export function loadAllTimeBigrams(): Record<string, AllTimeBigramStat> {
   } catch {
     return {};
   }
+}
+
+export function loadWordGrindBests(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(WORD_GRIND_BESTS_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as Record<string, number>;
+  } catch {
+    return {};
+  }
+}
+
+export function saveWordGrindBest(word: string, wpm: number): Record<string, number> {
+  const map = loadWordGrindBests();
+  const key = word.toLowerCase();
+  if (!map[key] || wpm > map[key]) {
+    map[key] = wpm;
+    try {
+      localStorage.setItem(WORD_GRIND_BESTS_KEY, JSON.stringify(map));
+    } catch {
+      // ignore
+    }
+  }
+  return map;
 }
 
 function updateAllTimeStats(run: RunTelemetry): void {

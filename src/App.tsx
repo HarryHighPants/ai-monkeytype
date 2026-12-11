@@ -11,6 +11,7 @@ import {
   Hand,
   MoveHorizontal,
   PauseCircle,
+  Repeat,
   RotateCcw,
   Sparkles,
   Target,
@@ -67,6 +68,7 @@ import { AICoachPanel } from './components/AICoachPanel';
 import { ProfileStatsPage } from './components/ProfileStatsPage';
 import { SettingsModal } from './components/SettingsModal';
 import { PbConfetti } from './components/PbConfetti';
+import { WordGrind } from './components/WordGrind';
 
 export function App() {
   const [history, setHistory] = useState<RunTelemetry[]>(() => loadHistory());
@@ -103,6 +105,7 @@ export function App() {
 
   const [showSettings, setShowSettings] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [wordGrindMode, setWordGrindMode] = useState(false);
   const [user, setUser] = useState<User | null>(null);
 
   // Listen for Supabase Google auth session & hydrate cloud stats on login
@@ -148,6 +151,7 @@ export function App() {
       }
     }
     setPrescription(next);
+    setWordGrindMode(false);
     setLastRun(null);
     setIsNewPB(false);
     setShowDetails(false);
@@ -500,6 +504,7 @@ export function App() {
           user={user}
           onResetHome={() => {
             setShowHistory(false);
+            setWordGrindMode(false);
             startManualMode('15s-standard');
           }}
           onOpenHistory={() => setShowHistory((v) => !v)}
@@ -526,7 +531,7 @@ export function App() {
         aria-label="Test mode"
       >
         <button
-          className={`mode-btn ${prescription.mode === '15s-standard' ? 'active' : ''}`}
+          className={`mode-btn ${!wordGrindMode && prescription.mode === '15s-standard' ? 'active' : ''}`}
           onClick={() => startManualMode('15s-standard')}
         >
           <Zap size={14} />
@@ -534,7 +539,7 @@ export function App() {
         </button>
 
         <button
-          className={`mode-btn ${prescription.mode === '10w-burst' ? 'active' : ''}`}
+          className={`mode-btn ${!wordGrindMode && prescription.mode === '10w-burst' ? 'active' : ''}`}
           onClick={() => startManualMode('10w-burst')}
         >
           <Flame size={14} />
@@ -542,7 +547,7 @@ export function App() {
         </button>
 
         <button
-          className={`mode-btn ${prescription.mode === '30s-standard' ? 'active' : ''}`}
+          className={`mode-btn ${!wordGrindMode && prescription.mode === '30s-standard' ? 'active' : ''}`}
           onClick={() => startManualMode('30s-standard')}
         >
           <Clock size={14} />
@@ -550,12 +555,25 @@ export function App() {
         </button>
 
         <button
-          className={`mode-btn ai-mode ${prescription.showFingerGuide ? 'active' : ''}`}
+          className={`mode-btn ai-mode ${!wordGrindMode && prescription.showFingerGuide ? 'active' : ''}`}
           onClick={() => startFingerFix()}
-          title="Guided 20-word finger placement drill for your weakest combo"
+          title="Guided finger placement drill for your weakest combos"
         >
           <Hand size={14} />
           <span>finger fix</span>
+        </button>
+
+        <button
+          className={`mode-btn ai-mode ${wordGrindMode ? 'active' : ''}`}
+          onClick={() => {
+            setLastRun(null);
+            setIsTyping(false);
+            setWordGrindMode(true);
+          }}
+          title="Endless single-word speed grind with per-word PBs"
+        >
+          <Repeat size={14} />
+          <span>word grind</span>
         </button>
 
         <span
@@ -616,7 +634,7 @@ export function App() {
         </div>
       )}
 
-      {!lastRun && prescription.showFingerGuide && (
+      {!wordGrindMode && !lastRun && prescription.showFingerGuide && (
         <div
           className={`chip-list zen-chrome ${isTyping ? 'is-typing' : ''}`}
           style={{ justifyContent: 'center', marginTop: -12 }}
@@ -646,7 +664,13 @@ export function App() {
         </div>
       )}
 
-      {!lastRun ? (
+      {wordGrindMode ? (
+        <WordGrind
+          personalBest15s={personalBest15s}
+          soundEnabled={settings.soundEnabled}
+          disabled={showSettings || showHistory}
+        />
+      ) : !lastRun ? (
         <TypingTest
           key={runKey}
           words={prescription.words}
