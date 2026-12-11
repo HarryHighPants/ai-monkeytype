@@ -37,13 +37,16 @@ import {
 import {
   clearHistory,
   getPersonalBest,
+  loadAllTimeWords,
   loadComebackUntil,
   loadConsumedPlanAt,
   loadHistory,
+  loadLastCombo,
   loadLastMode,
   loadSettings,
   saveComebackUntil,
   saveConsumedPlanAt,
+  saveLastCombo,
   saveLastMode,
   saveRun,
   saveSettings,
@@ -107,7 +110,7 @@ export function App() {
       };
     }
     if (savedMode === 'finger-fix') {
-      const targetCombo = getPersistentWeakBigrams(recent)[0] || 'lo';
+      const targetCombo = loadLastCombo() || getPersistentWeakBigrams(recent)[0] || 'lo';
       const drillWords = buildFingerFixWords(targetCombo, 7);
       return {
         id: `init-ff-${Date.now()}`,
@@ -125,6 +128,25 @@ export function App() {
         drillLabel: `Finger Fix: ${targetCombo}`,
         words: drillWords,
         targetBigrams: [targetCombo],
+      };
+    }
+    if (savedMode === 'weak-words') {
+      const weakest = Object.values(loadAllTimeWords())
+        .sort((a, b) => a.avgDelta - b.avgDelta)
+        .slice(0, 14)
+        .map((w) => w.word);
+      const pool = weakest.length > 0 ? [...weakest, ...generateStandardWords(6)] : generateStandardWords(20);
+      return {
+        id: `init-weak-${Date.now()}`,
+        goal: 'flow',
+        badge: 'Weak Words',
+        cue: 'Smooth, even pace on your slowest words',
+        reason: 'Practicing your slowest words vs expected.',
+        mode: '15s-ai-drill',
+        durationSec: 15,
+        strictAccuracy: false,
+        drillLabel: 'Weak Words (vs expected)',
+        words: expandDrillWords(pool, 75),
       };
     }
     const initial = createInitialPrescription();
@@ -167,6 +189,9 @@ export function App() {
       saveLastMode('word-grind');
     } else if (prescription.showFingerGuide) {
       saveLastMode('finger-fix');
+      if (prescription.fingerFixCombo) saveLastCombo(prescription.fingerFixCombo);
+    } else if (prescription.drillLabel === 'Weak Words (vs expected)') {
+      saveLastMode('weak-words');
     } else if (
       prescription.mode === '10w-burst' ||
       prescription.mode === '30s-standard' ||
@@ -174,7 +199,13 @@ export function App() {
     ) {
       saveLastMode(prescription.mode);
     }
-  }, [wordGrindMode, prescription.showFingerGuide, prescription.mode]);
+  }, [
+    wordGrindMode,
+    prescription.showFingerGuide,
+    prescription.fingerFixCombo,
+    prescription.drillLabel,
+    prescription.mode,
+  ]);
 
   // Listen for Supabase Google auth session & hydrate cloud stats on login
   useEffect(() => {
@@ -634,6 +665,7 @@ export function App() {
         <button
           className={`mode-btn ai-mode ${wordGrindMode ? 'active' : ''}`}
           onClick={() => {
+            saveLastMode('word-grind');
             setLastRun(null);
             setIsTyping(false);
             setWordGrindMode(true);

@@ -10,7 +10,9 @@ import { ENGLISH_200 } from '../data/words';
 import { getExpectedWordWpm } from '../data/bigramBaseline';
 import {
   loadAllTimeWords,
+  loadLastGrindWord,
   loadWordGrindBests,
+  saveLastGrindWord,
   saveWordGrindBest,
 } from '../storage/history';
 import { playKeySound } from '../utils/sound';
@@ -42,8 +44,17 @@ export function WordGrind({
     return Array.from(new Set([...allTime, ...e200]));
   }, []);
 
-  const [wordIdx, setWordIdx] = useState(0);
-  const [customWord, setCustomWord] = useState<string | null>(null);
+  const [wordIdx, setWordIdx] = useState(() => {
+    const saved = loadLastGrindWord();
+    if (!saved) return 0;
+    const found = wordQueue.indexOf(saved);
+    return found >= 0 ? found : 0;
+  });
+  const [customWord, setCustomWord] = useState<string | null>(() => {
+    const saved = loadLastGrindWord();
+    if (!saved) return null;
+    return wordQueue.includes(saved) ? null : saved;
+  });
   const [customInput, setCustomInput] = useState('');
   const [typed, setTyped] = useState('');
   const [reps, setReps] = useState<RepRecord[]>([]);
@@ -56,6 +67,10 @@ export function WordGrind({
   const startRef = useRef<number | null>(null);
   const typedRef = useRef('');
   const word = customWord ?? wordQueue[wordIdx % wordQueue.length] ?? 'because';
+
+  useEffect(() => {
+    saveLastGrindWord(word);
+  }, [word]);
 
   // Target IKI derived from your 15s PB (or 105ms default ~114 WPM)
   const targetIkiMs =

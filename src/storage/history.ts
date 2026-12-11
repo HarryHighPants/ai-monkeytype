@@ -205,13 +205,16 @@ export function saveConsumedPlanAt(ts: number): void {
 
 const COMEBACK_UNTIL_KEY = 'keyspark_comeback_until_v1';
 const LAST_MODE_KEY = 'keyspark_last_mode_v1';
+const LAST_COMBO_KEY = 'keyspark_last_combo_v1';
+const LAST_GRIND_WORD_KEY = 'keyspark_last_grind_word_v1';
 
 export type PersistedMode =
   | '15s-standard'
   | '10w-burst'
   | '30s-standard'
   | 'finger-fix'
-  | 'word-grind';
+  | 'word-grind'
+  | 'weak-words';
 
 export function loadLastMode(): PersistedMode {
   try {
@@ -221,7 +224,8 @@ export function loadLastMode(): PersistedMode {
       val === '10w-burst' ||
       val === '30s-standard' ||
       val === 'finger-fix' ||
-      val === 'word-grind'
+      val === 'word-grind' ||
+      val === 'weak-words'
     ) {
       return val;
     }
@@ -234,6 +238,38 @@ export function loadLastMode(): PersistedMode {
 export function saveLastMode(mode: PersistedMode): void {
   try {
     localStorage.setItem(LAST_MODE_KEY, mode);
+  } catch {
+    // ignore
+  }
+}
+
+export function loadLastCombo(): string {
+  try {
+    return localStorage.getItem(LAST_COMBO_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveLastCombo(combo: string): void {
+  try {
+    localStorage.setItem(LAST_COMBO_KEY, combo);
+  } catch {
+    // ignore
+  }
+}
+
+export function loadLastGrindWord(): string {
+  try {
+    return localStorage.getItem(LAST_GRIND_WORD_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveLastGrindWord(word: string): void {
+  try {
+    localStorage.setItem(LAST_GRIND_WORD_KEY, word);
   } catch {
     // ignore
   }
