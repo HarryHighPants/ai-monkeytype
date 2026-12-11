@@ -474,8 +474,10 @@ export function App() {
 
   const handleRunComplete = useCallback(
     (telemetry: RunTelemetry) => {
-      // Finger Fix is unscored deliberate practice: never affects avg speed, PB, history, or fatigue
+      // Finger Fix is unscored deliberate practice: stay in Finger Fix (never boot back to 15s)
       if (prescription.showFingerGuide) {
+        const combo = prescription.fingerFixCombo || 'lo';
+        const nextWords = buildFingerFixWords(combo, 7);
         setLastRun(telemetry);
         setIsNewPB(false);
         setFatigue(null);
@@ -485,15 +487,10 @@ export function App() {
         setIsTyping(false);
         setAiError(null);
         setNextPrescription({
-          id: `after-ff-${Date.now()}`,
-          goal: 'pb-hunt',
-          badge: '15s Sprint',
-          cue: 'Test your new finger movement at speed',
-          reason: 'Practice run complete (not saved to stats).',
-          mode: '15s-standard',
-          durationSec: 15,
-          strictAccuracy: false,
-          words: generateStandardWords(75),
+          ...prescription,
+          id: `finger-fix-next-${Date.now()}`,
+          wordLimit: nextWords.length,
+          words: nextWords,
         });
         return;
       }
@@ -505,7 +502,40 @@ export function App() {
         telemetry.wpm > prevPB15;
 
       const updatedHistory = saveRun(telemetry);
-      const autoNext = prescribeNextDrill(telemetry, updatedHistory);
+
+      // Keep the user in their chosen standalone mode (Weak Words, manual 30s, manual 10w burst)
+      // instead of booting them back into the main 12-run training loop.
+      let autoNext: DrillPrescription;
+      if (prescription.drillLabel === 'Weak Words (vs expected)') {
+        const weakest = Object.values(loadAllTimeWords())
+          .sort((a, b) => a.avgDelta - b.avgDelta)
+          .slice(0, 14)
+          .map((w) => w.word);
+        const pool =
+          weakest.length > 0
+            ? [...weakest, ...generateStandardWords(6)]
+            : generateStandardWords(20);
+        autoNext = {
+          ...prescription,
+          id: `weak-words-next-${Date.now()}`,
+          words: expandDrillWords(pool, 25),
+        };
+      } else if (!prescription.sessionStep && prescription.mode === '30s-standard') {
+        autoNext = {
+          ...prescription,
+          id: `manual-30s-next-${Date.now()}`,
+          words: generateStandardWords(120),
+        };
+      } else if (!prescription.sessionStep && prescription.mode === '10w-burst') {
+        autoNext = {
+          ...prescription,
+          id: `manual-burst-next-${Date.now()}`,
+          words: generateStandardWords(10),
+        };
+      } else {
+        autoNext = prescribeNextDrill(telemetry, updatedHistory);
+      }
+
       const fatigueCheck = detectFatigue(updatedHistory);
 
       setHistory(updatedHistory);
@@ -545,7 +575,7 @@ export function App() {
         }
       }
     },
-    [prescription.showFingerGuide, user, history, settings, runAIAnalysis, handleSyncAntigravity]
+    [prescription, user, history, settings, runAIAnalysis, handleSyncAntigravity]
   );
 
   // Countdown for 10s waking-rest consolidation or 15s fatigue breather
