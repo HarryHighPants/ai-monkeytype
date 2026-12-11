@@ -53,7 +53,6 @@ export function WordGrind({
   const [showHands, setShowHands] = useState(false);
 
   const startRef = useRef<number | null>(null);
-  const lastLetterRef = useRef<number | null>(null);
   const typedRef = useRef('');
   const word = customWord ?? wordQueue[wordIdx % wordQueue.length] ?? 'because';
 
@@ -71,7 +70,6 @@ export function WordGrind({
     typedRef.current = '';
     setTyped('');
     startRef.current = null;
-    lastLetterRef.current = null;
   };
 
   const goNextWord = () => {
@@ -146,9 +144,10 @@ export function WordGrind({
       if (typedRef.current.length === 0) return;
 
       if (typedRef.current === word) {
-        const endTs = lastLetterRef.current ?? performance.now();
-        const elapsedMs = Math.max(40, endTs - (startRef.current ?? endTs));
-        const perKeyMs = elapsedMs / Math.max(1, word.length - 1);
+        const now = performance.now();
+        const elapsedMs = Math.max(40, now - (startRef.current ?? now));
+        // Include Space cleanly by dividing by word.length intervals (letter 1 -> Space)
+        const perKeyMs = elapsedMs / Math.max(1, word.length);
         const repWpm = Math.min(350, Math.round(60000 / (perKeyMs * 5)));
 
         const prevBest = wordBests[word.toLowerCase()] ?? 0;
@@ -184,10 +183,6 @@ export function WordGrind({
     const charIdx = typedRef.current.length;
     const isCorrect = charIdx < word.length && e.key === word[charIdx];
     if (soundEnabled) playKeySound(!isCorrect);
-
-    if (next === word) {
-      lastLetterRef.current = now;
-    }
 
     typedRef.current = next;
     setTyped(next);
