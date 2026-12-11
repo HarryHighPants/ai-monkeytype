@@ -80,6 +80,10 @@ export function WordGrind({
   const targetWpm = getExpectedWordWpm(word, targetIkiMs);
   const currentBest = wordBests[word.toLowerCase()] ?? 0;
   const lastRep = reps[reps.length - 1] ?? null;
+  const avgRepWpm =
+    reps.length > 0
+      ? Math.round(reps.reduce((sum, r) => sum + r.wpm, 0) / reps.length)
+      : 0;
   const hitTarget = currentBest >= targetWpm && targetWpm > 0;
 
   const resetAttempt = () => {
@@ -246,6 +250,13 @@ export function WordGrind({
             }}
           >
             {lastRep ? `${lastRep.wpm}` : '—'}
+          </span>
+        </div>
+
+        <div className="wg-stat">
+          <span className="wg-label">avg</span>
+          <span className="wg-val" style={{ color: 'var(--text)' }}>
+            {avgRepWpm > 0 ? `${avgRepWpm}` : '—'}
           </span>
         </div>
 
