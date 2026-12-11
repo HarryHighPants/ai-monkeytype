@@ -204,6 +204,40 @@ export function saveConsumedPlanAt(ts: number): void {
 }
 
 const COMEBACK_UNTIL_KEY = 'keyspark_comeback_until_v1';
+const LAST_MODE_KEY = 'keyspark_last_mode_v1';
+
+export type PersistedMode =
+  | '15s-standard'
+  | '10w-burst'
+  | '30s-standard'
+  | 'finger-fix'
+  | 'word-grind';
+
+export function loadLastMode(): PersistedMode {
+  try {
+    const val = localStorage.getItem(LAST_MODE_KEY);
+    if (
+      val === '15s-standard' ||
+      val === '10w-burst' ||
+      val === '30s-standard' ||
+      val === 'finger-fix' ||
+      val === 'word-grind'
+    ) {
+      return val;
+    }
+    return '15s-standard';
+  } catch {
+    return '15s-standard';
+  }
+}
+
+export function saveLastMode(mode: PersistedMode): void {
+  try {
+    localStorage.setItem(LAST_MODE_KEY, mode);
+  } catch {
+    // ignore
+  }
+}
 
 export function loadComebackUntil(): number {
   try {

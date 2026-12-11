@@ -40,9 +40,11 @@ import {
   loadComebackUntil,
   loadConsumedPlanAt,
   loadHistory,
+  loadLastMode,
   loadSettings,
   saveComebackUntil,
   saveConsumedPlanAt,
+  saveLastMode,
   saveRun,
   saveSettings,
 } from './storage/history';
@@ -75,8 +77,57 @@ export function App() {
   const [settings, setSettings] = useState<AISettings>(() => loadSettings());
 
   const [prescription, setPrescription] = useState<DrillPrescription>(() => {
-    const initial = createInitialPrescription();
+    const savedMode = loadLastMode();
     const recent = loadHistory();
+    if (savedMode === '10w-burst') {
+      return {
+        id: `init-burst-${Date.now()}`,
+        goal: 'burst',
+        badge: 'Burst Speed',
+        cue: 'Go all-out fast for 10 words',
+        reason: 'Short bursts raise your top speed.',
+        mode: '10w-burst',
+        durationSec: 15,
+        wordLimit: 10,
+        strictAccuracy: false,
+        words: generateStandardWords(10),
+      };
+    }
+    if (savedMode === '30s-standard') {
+      return {
+        id: `init-30s-${Date.now()}`,
+        goal: 'accuracy',
+        badge: '30s Flow',
+        cue: 'Stay relaxed — zero mistakes',
+        reason: 'Builds calm stamina for 15s sprints.',
+        mode: '30s-standard',
+        durationSec: 30,
+        strictAccuracy: true,
+        words: generateStandardWords(120),
+      };
+    }
+    if (savedMode === 'finger-fix') {
+      const targetCombo = getPersistentWeakBigrams(recent)[0] || 'lo';
+      const drillWords = buildFingerFixWords(targetCombo, 7);
+      return {
+        id: `init-ff-${Date.now()}`,
+        goal: 'flow',
+        badge: `Finger Fix: ${targetCombo}`,
+        cue: getFingerFixCue(targetCombo),
+        reason: `Unscored practice — won't affect your stats or averages.`,
+        mode: '15s-ai-drill',
+        durationSec: 60,
+        wordLimit: drillWords.length,
+        strictAccuracy: true,
+        stopOnWord: true,
+        showFingerGuide: true,
+        fingerFixCombo: targetCombo,
+        drillLabel: `Finger Fix: ${targetCombo}`,
+        words: drillWords,
+        targetBigrams: [targetCombo],
+      };
+    }
+    const initial = createInitialPrescription();
     const now = Date.now();
     const sessionCount = recent.filter((r) => now - r.timestamp <= 30 * 60 * 1000).length;
     const stepNum = Math.min(12, sessionCount + 1);
@@ -105,8 +156,25 @@ export function App() {
 
   const [showSettings, setShowSettings] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
-  const [wordGrindMode, setWordGrindMode] = useState(false);
+  const [wordGrindMode, setWordGrindMode] = useState<boolean>(
+    () => loadLastMode() === 'word-grind'
+  );
   const [user, setUser] = useState<User | null>(null);
+
+  // Persist whichever top-level mode you're on so refreshing keeps you there
+  useEffect(() => {
+    if (wordGrindMode) {
+      saveLastMode('word-grind');
+    } else if (prescription.showFingerGuide) {
+      saveLastMode('finger-fix');
+    } else if (
+      prescription.mode === '10w-burst' ||
+      prescription.mode === '30s-standard' ||
+      prescription.mode === '15s-standard'
+    ) {
+      saveLastMode(prescription.mode);
+    }
+  }, [wordGrindMode, prescription.showFingerGuide, prescription.mode]);
 
   // Listen for Supabase Google auth session & hydrate cloud stats on login
   useEffect(() => {
