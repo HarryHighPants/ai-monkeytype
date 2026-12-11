@@ -348,7 +348,7 @@ export function WordGrind({
           reps.map((r, i) => (
             <span
               key={i}
-              className={`wg-rep-pill ${r.isPB ? 'pb' : ''}`}
+              className={`wg-rep-pill ${targetWpm > 0 && r.wpm >= targetWpm ? 'pb' : ''}`}
             >
               {r.wpm}
             </span>
