@@ -249,11 +249,16 @@ export function computeRunTelemetry(input: ComputeTelemetryInput): RunTelemetry 
   const wordStats: WordStat[] = [];
   for (let i = 0; i < currentWordIndex && i < words.length; i++) {
     const ks = wordKeystrokes.get(i);
-    if (!ks || ks.length < 2) continue;
-    const durationMs = ks[ks.length - 1].t - ks[0].t;
+    if (!ks) continue;
+    // Measure strictly across the word's own letters (exclude trailing Space so 2-letter words aren't penalized)
+    const letterKs = ks.filter((k) => !k.isBackspace && k.key !== ' ');
+    if (letterKs.length < 2) continue;
+    const durationMs = letterKs[letterKs.length - 1].t - letterKs[0].t;
     if (durationMs <= 10) continue;
     const word = words[i];
-    const wordWpm = Math.round(((word.length / 5) / (durationMs / 60000)));
+    const intervals = Math.max(1, letterKs.length - 1);
+    const avgLetterIkiMs = durationMs / intervals;
+    const wordWpm = Math.min(350, Math.round(60000 / (avgLetterIkiMs * 5)));
     const expectedWpm = getExpectedWordWpm(word, avgIkiMs);
     const hadError = ks.some((k) => !k.correct || k.isBackspace);
     wordStats.push({

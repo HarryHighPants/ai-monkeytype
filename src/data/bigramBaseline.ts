@@ -110,15 +110,18 @@ export function getExpectedBigramMs(bigram: string, avgIkiMs: number): number {
 }
 
 /**
- * Expected WPM for an entire word by summing the biomechanical expected ms
- * of each consecutive bigram inside the word.
+ * Expected WPM for an entire word using the average expected inter-keystroke
+ * interval across all (word.length - 1) consecutive bigrams inside the word.
+ * This keeps 2-letter words ("to", "an") and 8-letter words 100% mathematically fair.
  */
 export function getExpectedWordWpm(word: string, avgIkiMs: number): number {
   if (word.length < 2) return 0;
   let expectedDurationMs = 0;
-  for (let i = 0; i < word.length - 1; i++) {
+  const intervals = word.length - 1;
+  for (let i = 0; i < intervals; i++) {
     expectedDurationMs += getExpectedBigramMs(word.slice(i, i + 2), avgIkiMs);
   }
   if (expectedDurationMs <= 0) return 0;
-  return Math.round((word.length / 5) / (expectedDurationMs / 60000));
+  const avgExpectedIkiMs = expectedDurationMs / intervals;
+  return Math.round(60000 / (avgExpectedIkiMs * 5));
 }
