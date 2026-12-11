@@ -1558,6 +1558,30 @@ textarea {
   opacity: 1;
 }
 
+.wg-word-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.wg-next-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  opacity: 0.45;
+  user-select: none;
+}
+
+.wg-next-word {
+  font-family: var(--font-mono);
+  font-size: 28px;
+  font-weight: 500;
+  color: var(--sub-bright);
+}
+
 .wg-controls {
   display: flex;
   align-items: center;

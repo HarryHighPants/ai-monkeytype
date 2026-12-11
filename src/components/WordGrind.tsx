@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  ArrowLeftRight,
   Check,
   Hand,
   Trophy,
@@ -60,7 +61,9 @@ export function WordGrind({
   });
   const [customInput, setCustomInput] = useState('');
   const [typed, setTyped] = useState('');
-  const [reps, setReps] = useState<RepRecord[]>([]);
+  const [repsByWord, setRepsByWord] = useState<Record<string, RepRecord[]>>({});
+  const [swapMode, setSwapMode] = useState(true);
+  const [swapSlot, setSwapSlot] = useState<0 | 1>(0);
   const [wordBests, setWordBests] = useState<Record<string, number>>(() =>
     loadWordGrindBests()
   );
@@ -69,11 +72,16 @@ export function WordGrind({
 
   const startRef = useRef<number | null>(null);
   const typedRef = useRef('');
-  const word = customWord ?? wordQueue[wordIdx % wordQueue.length] ?? 'because';
+
+  const primaryWord = customWord ?? wordQueue[wordIdx % wordQueue.length] ?? 'because';
+  const partnerWord = wordQueue[(wordIdx + 1) % wordQueue.length] ?? 'through';
+  const word = swapMode && swapSlot === 1 ? partnerWord : primaryWord;
+  const nextPreviewWord = swapMode ? (swapSlot === 0 ? partnerWord : primaryWord) : null;
+  const reps = repsByWord[word] ?? [];
 
   useEffect(() => {
-    saveLastGrindWord(word);
-  }, [word]);
+    saveLastGrindWord(primaryWord);
+  }, [primaryWord]);
 
   // Target IKI derived from your 15s PB (or 105ms default ~114 WPM)
   const baseWpm = personalBest15s > 0 ? personalBest15s : 114;
@@ -105,15 +113,19 @@ export function WordGrind({
 
   const goNextWord = () => {
     setCustomWord(null);
-    setWordIdx((i) => (i + 1) % wordQueue.length);
-    setReps([]);
+    const step = swapMode ? 2 : 1;
+    setWordIdx((i) => (i + step) % wordQueue.length);
+    setSwapSlot(0);
+    setRepsByWord({});
     resetAttempt();
   };
 
   const goPrevWord = () => {
     setCustomWord(null);
-    setWordIdx((i) => (i - 1 + wordQueue.length) % wordQueue.length);
-    setReps([]);
+    const step = swapMode ? 2 : 1;
+    setWordIdx((i) => (i - step + wordQueue.length) % wordQueue.length);
+    setSwapSlot(0);
+    setRepsByWord({});
     resetAttempt();
   };
 
@@ -188,9 +200,15 @@ export function WordGrind({
         if (isPB) {
           setWordBests(saveWordGrindBest(word, repWpm));
         }
-        setReps((prev) => [...prev.slice(-9), { wpm: repWpm, isPB }]);
+        setRepsByWord((prev) => ({
+          ...prev,
+          [word]: [...(prev[word] ?? []).slice(-9), { wpm: repWpm, isPB }],
+        }));
         if (soundEnabled) playKeySound(false);
         resetAttempt();
+        if (swapMode) {
+          setSwapSlot((s) => (s === 0 ? 1 : 0));
+        }
       } else {
         // Don't wipe on early Space — gently shake so you can fix with Backspace or ⌘⌫
         setShaking(true);
@@ -235,7 +253,8 @@ export function WordGrind({
     if (cleaned.length < 2) return;
     setCustomWord(cleaned);
     setCustomInput('');
-    setReps([]);
+    setSwapSlot(0);
+    setRepsByWord({});
     resetAttempt();
     (document.activeElement as HTMLElement | null)?.blur();
   };
@@ -246,9 +265,13 @@ export function WordGrind({
     <section className="word-grind-stage">
       {/* Top focus cue */}
       <div className="focus-cue">
-        <span className="focus-pill flow">Word Grind</span>
+        <span className="focus-pill flow">
+          {swapMode ? 'Word Swap' : 'Word Grind'}
+        </span>
         <span className="focus-text">
-          Repeat slowly until it feels smooth, then push speed — hit Enter for next word
+          {swapMode
+            ? 'Alternates 2 words so your brain stays on fresh autopilot — Enter for next pair'
+            : 'Repeat cleanly until smooth, then hit Enter for next word'}
         </span>
       </div>
 
@@ -302,42 +325,51 @@ export function WordGrind({
         </div>
       </div>
 
-      {/* Giant centered single word */}
-      <div
-        className={`word-grind-display ${shaking ? 'word shake' : ''}`}
-        aria-label="Word to repeat"
-      >
-        <div className="word-grind-word">
-          {word.split('').map((char, i) => {
-            let cls = 'letter';
-            if (i < typed.length) {
-              cls += typed[i] === char ? ' correct' : ' incorrect';
-            } else if (i === typed.length) {
-              cls += ' wg-cursor';
-            }
-            return (
-              <span key={i} className={cls}>
+      {/* Giant centered single word (+ subtle next-word preview in Swap mode) */}
+      <div className="wg-word-row">
+        <div
+          className={`word-grind-display ${shaking ? 'word shake' : ''}`}
+          aria-label="Word to repeat"
+        >
+          <div className="word-grind-word">
+            {word.split('').map((char, i) => {
+              let cls = 'letter';
+              if (i < typed.length) {
+                cls += typed[i] === char ? ' correct' : ' incorrect';
+              } else if (i === typed.length) {
+                cls += ' wg-cursor';
+              }
+              return (
+                <span key={i} className={cls}>
+                  {char}
+                </span>
+              );
+            })}
+            {extraChars.split('').map((char, i) => (
+              <span key={`ex-${i}`} className="letter extra">
                 {char}
               </span>
-            );
-          })}
-          {extraChars.split('').map((char, i) => (
-            <span key={`ex-${i}`} className="letter extra">
-              {char}
+            ))}
+            <span
+              className={`letter ${typed === word ? 'wg-cursor' : ''}`}
+              style={{
+                display: 'inline-block',
+                minWidth: '0.55em',
+                opacity: typed === word ? 0.85 : 0.25,
+              }}
+              aria-label="space"
+            >
+              ␣
             </span>
-          ))}
-          <span
-            className={`letter ${typed === word ? 'wg-cursor' : ''}`}
-            style={{
-              display: 'inline-block',
-              minWidth: '0.55em',
-              opacity: typed === word ? 0.85 : 0.25,
-            }}
-            aria-label="space"
-          >
-            ␣
-          </span>
+          </div>
         </div>
+
+        {nextPreviewWord && (
+          <div className="wg-next-preview" title="Next word in swap pair">
+            <span className="wg-label">next</span>
+            <span className="wg-next-word">{nextPreviewWord}</span>
+          </div>
+        )}
       </div>
 
       {/* Optional visual hand guide */}
@@ -370,9 +402,22 @@ export function WordGrind({
           <span>Prev</span>
         </button>
 
-        <button className="primary-btn" onClick={goNextWord} title="Next word (Enter or →)">
-          <span>Next Word</span>
+        <button className="primary-btn" onClick={goNextWord} title="Next (Enter or →)">
+          <span>{swapMode ? 'Next Pair' : 'Next Word'}</span>
           <ArrowRight size={14} />
+        </button>
+
+        <button
+          className={`icon-btn ${swapMode ? 'ai-ready' : ''}`}
+          onClick={() => {
+            setSwapMode((v) => !v);
+            setSwapSlot(0);
+            resetAttempt();
+          }}
+          title="Alternate between 2 words to prevent single-word overthinking"
+        >
+          <ArrowLeftRight size={14} />
+          <span>Swap 2</span>
         </button>
 
         <button
