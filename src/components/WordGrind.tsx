@@ -7,7 +7,10 @@ import {
   Trophy,
 } from 'lucide-react';
 import { ENGLISH_200 } from '../data/words';
-import { getExpectedWordWpm } from '../data/bigramBaseline';
+import {
+  getBigramDifficultyMultiplier,
+  getExpectedWordWpm,
+} from '../data/bigramBaseline';
 import {
   loadAllTimeWords,
   loadLastGrindWord,
@@ -73,11 +76,18 @@ export function WordGrind({
   }, [word]);
 
   // Target IKI derived from your 15s PB (or 105ms default ~114 WPM)
-  const targetIkiMs =
-    personalBest15s > 0
-      ? Math.max(65, Math.round(60000 / (personalBest15s * 5)))
-      : 105;
+  const baseWpm = personalBest15s > 0 ? personalBest15s : 114;
+  const targetIkiMs = Math.max(65, Math.round(60000 / (baseWpm * 5)));
   const targetWpm = getExpectedWordWpm(word, targetIkiMs);
+  const targetBreakdown = useMemo(() => {
+    const parts: string[] = [];
+    for (let i = 0; i < word.length - 1; i++) {
+      const bg = word.slice(i, i + 2);
+      const mult = getBigramDifficultyMultiplier(bg);
+      parts.push(`${bg} (${mult}×)`);
+    }
+    return `Calculated from your ${baseWpm} WPM PB (${targetIkiMs}ms/key) × "${word}" bigram difficulty: ${parts.join(' · ')} → ${targetWpm} WPM. Hit ${targetWpm}+ avg over 3+ reps to unlock ✓.`;
+  }, [word, baseWpm, targetIkiMs, targetWpm]);
   const currentBest = wordBests[word.toLowerCase()] ?? 0;
   const lastRep = reps[reps.length - 1] ?? null;
   const avgRepWpm =
@@ -272,7 +282,7 @@ export function WordGrind({
           )}
         </div>
 
-        <div className="wg-stat">
+        <div className="wg-stat" title={targetBreakdown} style={{ cursor: 'help' }}>
           <span className="wg-label">target</span>
           <span
             className="wg-val"
