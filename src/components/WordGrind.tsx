@@ -121,13 +121,13 @@ export function WordGrind({
       return;
     }
 
-    if (e.key === 'ArrowLeft') {
+    if (e.key === 'ArrowLeft' || e.key === 'Tab') {
       e.preventDefault();
       goPrevWord();
       return;
     }
 
-    if (e.key === 'Tab' || e.key === 'Escape') {
+    if (e.key === 'Escape') {
       e.preventDefault();
       resetAttempt();
       return;
@@ -372,10 +372,10 @@ export function WordGrind({
           <span className="kbd">enter</span> or <span className="kbd">→</span> next word
         </span>
         <span>
-          <span className="kbd">←</span> prev word
+          <span className="kbd">tab</span> or <span className="kbd">←</span> prev word
         </span>
         <span>
-          <span className="kbd">tab</span> reset word
+          <span className="kbd">esc</span> reset word
         </span>
       </div>
     </section>
