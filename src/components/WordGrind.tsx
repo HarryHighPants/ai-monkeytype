@@ -84,7 +84,7 @@ export function WordGrind({
     reps.length > 0
       ? Math.round(reps.reduce((sum, r) => sum + r.wpm, 0) / reps.length)
       : 0;
-  const hitTarget = currentBest >= targetWpm && targetWpm > 0;
+  const hitTarget = avgRepWpm >= targetWpm && targetWpm > 0;
 
   const resetAttempt = () => {
     typedRef.current = '';
@@ -255,19 +255,18 @@ export function WordGrind({
 
         <div className="wg-stat">
           <span className="wg-label">avg</span>
-          <span className="wg-val" style={{ color: 'var(--text)' }}>
+          <span
+            className="wg-val"
+            style={{ color: hitTarget ? 'var(--success)' : 'var(--text)' }}
+          >
             {avgRepWpm > 0 ? `${avgRepWpm}` : '—'}
           </span>
-        </div>
-
-        <div className="wg-stat">
-          <span className="wg-label">
-            <Trophy size={11} style={{ marginRight: 4, verticalAlign: -1 }} />
-            word best
-          </span>
-          <span className="wg-val" style={{ color: 'var(--main)' }}>
-            {currentBest > 0 ? `${currentBest}` : '—'}
-          </span>
+          {currentBest > 0 && (
+            <span className="mini-stat-sub" style={{ marginTop: 2 }}>
+              <Trophy size={10} style={{ marginRight: 3, verticalAlign: -1 }} />
+              best {currentBest}
+            </span>
+          )}
         </div>
 
         <div className="wg-stat">
