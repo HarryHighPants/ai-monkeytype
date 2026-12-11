@@ -53,6 +53,7 @@ export function WordGrind({
   const [showHands, setShowHands] = useState(false);
 
   const startRef = useRef<number | null>(null);
+  const lastLetterRef = useRef<number | null>(null);
   const typedRef = useRef('');
   const word = customWord ?? wordQueue[wordIdx % wordQueue.length] ?? 'because';
 
@@ -70,6 +71,7 @@ export function WordGrind({
     typedRef.current = '';
     setTyped('');
     startRef.current = null;
+    lastLetterRef.current = null;
   };
 
   const goNextWord = () => {
@@ -138,10 +140,27 @@ export function WordGrind({
       return;
     }
 
-    // Ignore stray Space between reps (or use Space to reset if mid-typo)
+    // Space finishes the rep (just like real Monkeytype!) — or resets if mistyped
     if (e.key === ' ') {
       e.preventDefault();
-      if (typedRef.current.length > 0) {
+      if (typedRef.current.length === 0) return;
+
+      if (typedRef.current === word) {
+        const endTs = lastLetterRef.current ?? performance.now();
+        const elapsedMs = Math.max(40, endTs - (startRef.current ?? endTs));
+        const perKeyMs = elapsedMs / Math.max(1, word.length - 1);
+        const repWpm = Math.min(350, Math.round(60000 / (perKeyMs * 5)));
+
+        const prevBest = wordBests[word.toLowerCase()] ?? 0;
+        const isPB = repWpm > prevBest;
+        if (isPB) {
+          setWordBests(saveWordGrindBest(word, repWpm));
+        }
+        setReps((prev) => [...prev.slice(-9), { wpm: repWpm, isPB }]);
+        if (soundEnabled) playKeySound(false);
+        resetAttempt();
+      } else {
+        if (soundEnabled) playKeySound(true);
         resetAttempt();
       }
       return;
@@ -166,25 +185,8 @@ export function WordGrind({
     const isCorrect = charIdx < word.length && e.key === word[charIdx];
     if (soundEnabled) playKeySound(!isCorrect);
 
-    // Completed the word cleanly! Log WPM and reset instantly for the next rep
     if (next === word) {
-      const elapsedMs = Math.max(40, now - (startRef.current ?? now));
-      // For a single word, use (word.length - 1) inter-keystroke intervals scaled to word length
-      const perKeyMs = elapsedMs / Math.max(1, word.length - 1);
-      const effectiveDurationMs = perKeyMs * word.length;
-      const repWpm = Math.min(
-        350,
-        Math.round((word.length / 5) / (effectiveDurationMs / 60000))
-      );
-
-      const prevBest = wordBests[word.toLowerCase()] ?? 0;
-      const isPB = repWpm > prevBest;
-      if (isPB) {
-        setWordBests(saveWordGrindBest(word, repWpm));
-      }
-      setReps((prev) => [...prev.slice(-9), { wpm: repWpm, isPB }]);
-      resetAttempt();
-      return;
+      lastLetterRef.current = now;
     }
 
     typedRef.current = next;
@@ -299,7 +301,9 @@ export function WordGrind({
             </span>
           ))
         ) : (
-          <span className="field-hint">start typing &quot;{word}&quot; — auto-repeats on the last letter</span>
+          <span className="field-hint">
+            type &quot;{word}&quot; + Space to log each rep
+          </span>
         )}
       </div>
 
