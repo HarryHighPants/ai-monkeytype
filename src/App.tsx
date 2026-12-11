@@ -177,11 +177,31 @@ export function App() {
   );
 
   const [showSettings, setShowSettings] = useState(false);
-  const [showHistory, setShowHistory] = useState(false);
+  const [showHistory, setShowHistory] = useState(
+    () => typeof window !== 'undefined' && window.location.hash === '#stats'
+  );
   const [wordGrindMode, setWordGrindMode] = useState<boolean>(
     () => loadLastMode() === 'word-grind'
   );
   const [user, setUser] = useState<User | null>(null);
+
+  // Sync Stats page with URL hash (#stats) so refreshing & browser Back keep you on Stats
+  useEffect(() => {
+    const targetHash = showHistory ? '#stats' : '';
+    if (window.location.hash !== targetHash) {
+      window.history.replaceState(
+        null,
+        '',
+        targetHash || window.location.pathname + window.location.search
+      );
+    }
+  }, [showHistory]);
+
+  useEffect(() => {
+    const onHashChange = () => setShowHistory(window.location.hash === '#stats');
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   // Persist whichever top-level mode you're on so refreshing keeps you there
   useEffect(() => {
