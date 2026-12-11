@@ -51,6 +51,7 @@ export function WordGrind({
     loadWordGrindBests()
   );
   const [showHands, setShowHands] = useState(false);
+  const [shaking, setShaking] = useState(false);
 
   const startRef = useRef<number | null>(null);
   const typedRef = useRef('');
@@ -159,8 +160,10 @@ export function WordGrind({
         if (soundEnabled) playKeySound(false);
         resetAttempt();
       } else {
+        // Don't wipe on early Space — gently shake so you can fix with Backspace or ⌘⌫
+        setShaking(true);
+        window.setTimeout(() => setShaking(false), 180);
         if (soundEnabled) playKeySound(true);
-        resetAttempt();
       }
       return;
     }
@@ -256,7 +259,10 @@ export function WordGrind({
       </div>
 
       {/* Giant centered single word */}
-      <div className="word-grind-display" aria-label="Word to repeat">
+      <div
+        className={`word-grind-display ${shaking ? 'word shake' : ''}`}
+        aria-label="Word to repeat"
+      >
         <div className="word-grind-word">
           {word.split('').map((char, i) => {
             let cls = 'letter';
