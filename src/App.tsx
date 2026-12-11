@@ -140,13 +140,14 @@ export function App() {
         id: `init-weak-${Date.now()}`,
         goal: 'flow',
         badge: 'Weak Words',
-        cue: 'Smooth, even pace on your slowest words',
+        cue: 'Untimed — smooth, even pace on your slowest words',
         reason: 'Practicing your slowest words vs expected.',
         mode: '15s-ai-drill',
-        durationSec: 15,
+        durationSec: 60,
+        wordLimit: 25,
         strictAccuracy: false,
         drillLabel: 'Weak Words (vs expected)',
-        words: expandDrillWords(pool, 75),
+        words: expandDrillWords(pool, 25),
       };
     }
     const initial = createInitialPrescription();
@@ -376,13 +377,14 @@ export function App() {
         id: `weak-words-${Date.now()}`,
         goal: 'flow',
         badge: 'Weak Words',
-        cue: 'Smooth, even pace on your slowest words',
+        cue: 'Untimed — smooth, even pace on your slowest words',
         reason: `Practicing your ${weakWords.length} slowest words vs expected.`,
         mode: '15s-ai-drill',
-        durationSec: 15,
+        durationSec: 60,
+        wordLimit: 25,
         strictAccuracy: false,
         drillLabel: 'Weak Words (vs expected)',
-        words: expandDrillWords(pool, 75),
+        words: expandDrillWords(pool, 25),
       });
     },
     [launchPrescription]
@@ -393,18 +395,20 @@ export function App() {
       startFingerFix(prescription.fingerFixCombo);
       return;
     }
+    const wordCount =
+      prescription.wordLimit ?? (prescription.durationSec === 30 ? 120 : 75);
     const freshWords =
       prescription.mode === '15s-ai-drill'
-        ? expandDrillWords(prescription.words, 75)
+        ? expandDrillWords(prescription.words, wordCount)
         : prescription.mode === '10w-burst'
           ? generateStandardWords(10)
-          : generateStandardWords(prescription.durationSec === 30 ? 120 : 75);
+          : generateStandardWords(wordCount);
     launchPrescription({
       ...prescription,
       id: `retry-${Date.now()}`,
       words: freshWords,
     });
-  }, [prescription, launchPrescription]);
+  }, [prescription, launchPrescription, startFingerFix]);
 
   const runAIAnalysis = useCallback(
     async (
