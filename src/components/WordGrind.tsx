@@ -285,7 +285,7 @@ export function WordGrind({
           )}
         </div>
 
-        <div className="wg-stat" title={targetBreakdown} style={{ cursor: 'help' }}>
+        <div className="wg-stat wg-target-wrap">
           <span className="wg-label">target</span>
           <span
             className="wg-val"
@@ -296,6 +296,9 @@ export function WordGrind({
             {targetWpm > 0 ? `${targetWpm}` : '—'}
             {hitTarget && <Check size={16} style={{ marginLeft: 4, verticalAlign: -2 }} />}
           </span>
+          <div className="wg-tooltip" role="tooltip">
+            {targetBreakdown}
+          </div>
         </div>
       </div>
 

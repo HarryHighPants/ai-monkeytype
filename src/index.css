@@ -1507,29 +1507,55 @@ textarea {
 }
 
 .wg-reps-strip {
-  min-height: 30px;
+  min-height: 24px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 14px;
   flex-wrap: wrap;
 }
 
 .wg-rep-pill {
   font-family: var(--font-mono);
   font-size: 13px;
-  font-weight: 600;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--bg-alt);
-  border: 1px solid var(--border);
-  color: var(--sub-bright);
+  font-weight: 500;
+  color: var(--sub);
+  opacity: 0.85;
 }
 
 .wg-rep-pill.pb {
   color: var(--main);
-  border-color: rgba(153, 184, 152, 0.45);
-  background: var(--main-dim);
+  opacity: 0.95;
+}
+
+.wg-target-wrap {
+  position: relative;
+  cursor: help;
+}
+
+.wg-tooltip {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 270px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--bg-elevated);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+  z-index: 30;
+}
+
+.wg-target-wrap:hover .wg-tooltip {
+  opacity: 1;
 }
 
 .wg-controls {
