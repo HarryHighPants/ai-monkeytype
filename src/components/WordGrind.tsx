@@ -84,7 +84,8 @@ export function WordGrind({
     reps.length > 0
       ? Math.round(reps.reduce((sum, r) => sum + r.wpm, 0) / reps.length)
       : 0;
-  const hitTarget = avgRepWpm >= targetWpm && targetWpm > 0;
+  // Require at least 3 reps so target lights up on a real average, not 1 lucky rep
+  const hitTarget = reps.length >= 3 && avgRepWpm >= targetWpm && targetWpm > 0;
 
   const resetAttempt = () => {
     typedRef.current = '';
@@ -309,6 +310,17 @@ export function WordGrind({
               {char}
             </span>
           ))}
+          <span
+            className={`letter ${typed === word ? 'wg-cursor' : ''}`}
+            style={{
+              display: 'inline-block',
+              minWidth: '0.55em',
+              opacity: typed === word ? 0.85 : 0.25,
+            }}
+            aria-label="space"
+          >
+            ␣
+          </span>
         </div>
       </div>
 
