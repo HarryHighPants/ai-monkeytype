@@ -123,6 +123,8 @@ export function WordGrind({
 
     if (e.key === 'ArrowLeft' || e.key === 'Tab') {
       e.preventDefault();
+      e.stopPropagation();
+      if (active && active.tagName === 'BUTTON') active.blur();
       goPrevWord();
       return;
     }
@@ -212,8 +214,8 @@ export function WordGrind({
 
   useEffect(() => {
     const listener = (e: KeyboardEvent) => keyHandlerRef.current(e);
-    window.addEventListener('keydown', listener);
-    return () => window.removeEventListener('keydown', listener);
+    window.addEventListener('keydown', listener, true);
+    return () => window.removeEventListener('keydown', listener, true);
   }, []);
 
   const handleCustomSubmit = (e: React.FormEvent) => {
